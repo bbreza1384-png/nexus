@@ -1,0 +1,33 @@
+name: Publish libbox and API
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download last successful libbox build
+        run: |
+          ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "Build libbox v4" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "run id: $ID"
+          gh run download "$ID" --repo "$GITHUB_REPOSITORY" -n libbox-aar -D out
+          ls -l out
+          sha256sum out/*.aar
+      - name: Publish as release asset
+        run: |
+          TAG=libbox-v1.14.7
+          gh release delete "$TAG" -y --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create "$TAG" out/*.aar --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "libbox from sing-box v1.14.7, arm64 only, built without NaiveProxy and Tailscale"
+      - name: Dump public API
+        run: |
+          cd out
+          unzip -q -o *.aar classes.jar -d x
+          echo "=== classes ==="
+          unzip -Z1 x/classes.jar | grep -E '^io/nekohasekai/libbox/[^/]+\.class$' | sed 's|.*/; s|\.class' | tr '\n' ' '
+          echo
+          echo "=== API ==="
+          javap -public -cp x/classes.jar io.nekohasekai.libbox.Libbox io.nekohasekai.libbox.PlatformInterface io.nekohasekai.libbox.BoxService io.nekohasekai.libbox.TunOptions io.nekohasekai.libbox.SetupOptions io.nekohasekai.libbox.CommandServer io.nekohasekai.libbox.CommandServerHandler io.nekohasekai.libbox.InterfaceUpdateListener io.nekohasekai.libbox.NetworkInterfaceIterator io.nekohasekai.libbox.StringIterator 2>&1 | head -250
