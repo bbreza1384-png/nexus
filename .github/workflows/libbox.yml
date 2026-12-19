@@ -37,7 +37,16 @@ jobs:
           go install github.com/sagernet/gomobile/cmd/gobind@$V
       - name: Build libbox for Android
         working-directory: sing-box
-        run: go run ./cmd/internal/build_libbox -target android
+        run: |
+          set -o pipefail
+          go run ./cmd/internal/build_libbox -target android 2>&1 | tee ../build.log
+      - name: Error summary
+        if: failure()
+        run: |
+          echo "=== first errors ==="
+          grep -n -i -E "error|undefined|cannot|not found|no such|fatal" build.log | head -25 | cut -c1-250
+          echo "=== last 15 lines ==="
+          tail -n 15 build.log | cut -c1-250
       - name: Collect output
         run: |
           mkdir -p out
