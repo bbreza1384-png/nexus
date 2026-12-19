@@ -1,8 +1,16 @@
-# Nexus (Android)
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath("app.cash.sqldelight:gradle-plugin:2.0.2")
+    }
+}
 
-Independent sing-box based VPN client. Status: Phase 1 (project shell, no engine yet).
-
-Build: JDK 17 and Gradle 8.9 (CI uses `gradle`, no wrapper jar is committed yet).
-Locally, run `gradle wrapper --gradle-version 8.9` once to generate ./gradlew.
-
-    gradle :core:test :app:assembleDebug
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+}
