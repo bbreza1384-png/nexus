@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nexus</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_servers">Servers</string>
+    <string name="nav_subscriptions">Subscriptions</string>
+    <string name="nav_settings">Settings</string>
+    <string name="state_stopped">Disconnected</string>
+    <string name="state_starting">Starting</string>
+    <string name="state_connecting">Connecting</string>
+    <string name="state_connected">Connected</string>
+    <string name="state_reconnecting">Reconnecting</string>
+    <string name="state_stopping">Stopping</string>
+    <string name="state_failed">Failed</string>
+    <string name="engine_pending">The network engine is not integrated yet. It arrives in Phase 2.</string>
+    <string name="servers_pending">Server list arrives in Phase 3.</string>
+    <string name="subscriptions_pending">Subscription manager arrives in Phase 3.</string>
+    <string name="settings_pending">Settings arrive in later phases.</string>
+</resources>
