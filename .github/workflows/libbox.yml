@@ -35,6 +35,14 @@ jobs:
           echo "gomobile $V"
           go install github.com/sagernet/gomobile/cmd/gomobile@$V
           go install github.com/sagernet/gomobile/cmd/gobind@$V
+      - name: Disable NaiveProxy tag (not needed, breaks linker)
+        working-directory: sing-box
+        run: |
+          echo "--- before ---"
+          grep -rn "with_naive_outbound" cmd/internal || true
+          grep -rl "with_naive_outbound" cmd/internal | xargs -r sed -i 's/with_naive_outbound/with_gvisor/g'
+          echo "--- after ---"
+          grep -rn "with_naive_outbound" cmd/internal || echo "removed"
       - name: Build libbox for Android
         working-directory: sing-box
         run: |
