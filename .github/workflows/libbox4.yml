@@ -15,7 +15,7 @@ jobs:
           ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "Build libbox v4" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           echo "run id: $ID"
           gh run download "$ID" --repo "$GITHUB_REPOSITORY" -n libbox-aar -D out
-          ls -l out
+          find out -type f | head
           sha256sum out/*.aar
       - name: Publish as release asset
         run: |
@@ -24,10 +24,13 @@ jobs:
           gh release create "$TAG" out/*.aar --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "libbox from sing-box v1.14.7, arm64 only, built without NaiveProxy and Tailscale"
       - name: Dump public API
         run: |
-          cd out
-          unzip -q -o *.aar classes.jar -d x
+          python3 - <<'PY'
+          import zipfile, glob
+          aar = glob.glob('out/**/*.aar', recursive=True)[0]
+          print('aar:', aar)
+          zipfile.ZipFile(aar).extract('classes.jar', 'x')
+          PY
           echo "=== classes ==="
-          unzip -Z1 x/classes.jar | grep -E '^io/nekohasekai/libbox/[^/]+\.class$' | sed 's|.*/; s|\.class' | tr '\n' ' '
-          echo
+          python3 -c "import zipfile,re;print(' '.join(sorted(re.sub(r'.*/|\.class','',n) for n in zipfile.ZipFile('x/classes.jar').namelist() if re.fullmatch(r'io/nekohasekai/libbox/[^/]+\.class',n))))"
           echo "=== API ==="
           javap -public -cp x/classes.jar io.nekohasekai.libbox.Libbox io.nekohasekai.libbox.PlatformInterface io.nekohasekai.libbox.BoxService io.nekohasekai.libbox.TunOptions io.nekohasekai.libbox.SetupOptions io.nekohasekai.libbox.CommandServer io.nekohasekai.libbox.CommandServerHandler io.nekohasekai.libbox.InterfaceUpdateListener io.nekohasekai.libbox.NetworkInterfaceIterator io.nekohasekai.libbox.StringIterator 2>&1 | head -250
