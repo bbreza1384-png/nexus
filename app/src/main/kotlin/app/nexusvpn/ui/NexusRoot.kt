@@ -64,7 +64,7 @@ fun NexusRoot() {
     ) { padding ->
         NavHost(nav, startDestination = Dest.Dashboard.route, modifier = Modifier.padding(padding)) {
             composable(Dest.Dashboard.route) { DashboardScreen() }
-            composable(Dest.Servers.route) { InfoScreen(R.string.servers_pending) }
+            composable(Dest.Servers.route) { ServersScreen() }
             composable(Dest.Subscriptions.route) { InfoScreen(R.string.subscriptions_pending) }
             composable(Dest.Settings.route) { InfoScreen(R.string.settings_pending) }
         }

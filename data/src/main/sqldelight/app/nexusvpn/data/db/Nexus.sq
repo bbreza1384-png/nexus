@@ -1,34 +1,45 @@
 CREATE TABLE subscription (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    url_encrypted BLOB,
-    update_interval_minutes INTEGER NOT NULL DEFAULT 0,
-    last_updated_at INTEGER,
-    expires_at INTEGER,
-    created_at INTEGER NOT NULL
+    urlEncrypted BLOB,
+    updateIntervalMinutes INTEGER NOT NULL DEFAULT 0,
+    lastUpdatedAt INTEGER,
+    expiresAt INTEGER,
+    createdAt INTEGER NOT NULL
 );
 
 CREATE TABLE profile (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    subscription_id INTEGER,
+    subscriptionId INTEGER,
     name TEXT NOT NULL,
     protocol TEXT NOT NULL,
-    config_encrypted BLOB NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    configEncrypted BLOB NOT NULL,
     fingerprint TEXT NOT NULL UNIQUE,
     favorite INTEGER NOT NULL DEFAULT 0,
-    group_name TEXT,
-    created_at INTEGER NOT NULL
+    groupName TEXT,
+    createdAt INTEGER NOT NULL
 );
 
 selectAllProfiles:
-SELECT * FROM profile ORDER BY favorite DESC, name ASC;
+SELECT * FROM profile ORDER BY favorite DESC, name COLLATE NOCASE ASC, id ASC;
 
-countProfiles:
-SELECT COUNT(*) FROM profile;
+selectProfileById:
+SELECT * FROM profile WHERE id = ?;
+
+profileIdByFingerprint:
+SELECT id FROM profile WHERE fingerprint = ?;
 
 insertProfile:
-INSERT OR IGNORE INTO profile(subscription_id, name, protocol, config_encrypted, fingerprint, favorite, group_name, created_at)
-VALUES (?, ?, ?, ?, ?, 0, ?, ?);
+INSERT INTO profile(name, protocol, host, port, configEncrypted, fingerprint, groupName, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+setFavorite:
+UPDATE profile SET favorite = ? WHERE id = ?;
+
+deleteProfile:
+DELETE FROM profile WHERE id = ?;
 
 selectAllSubscriptions:
 SELECT * FROM subscription ORDER BY name ASC;

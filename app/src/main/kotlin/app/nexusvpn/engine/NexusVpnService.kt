@@ -52,7 +52,7 @@ class NexusVpnService : VpnService() {
     }
 
     private val bridge: EngineBridge by inject()
-    private val repo: ConfigRepository by inject()
+    private val repo: ProfileRepository by inject()
     private val logger: Logger by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

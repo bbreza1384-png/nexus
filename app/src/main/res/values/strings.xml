@@ -36,4 +36,11 @@
     <string name="notif_connected">Connected</string>
     <string name="notif_stopping">Stopping…</string>
     <string name="notif_stop">Disconnect</string>
+
+    <string name="import_hint">Paste links (vless://, vmess://, trojan://, ss://, socks://), one per line, or a sing-box JSON config</string>
+    <string name="import_button">Import</string>
+    <string name="import_result">Added %1$d · duplicates %2$d · failed %3$d</string>
+    <string name="servers_empty">No servers yet. Paste a link above and tap Import.</string>
+    <string name="dash_selected">Selected server</string>
+    <string name="dash_no_server">No server selected. Add one in the Servers tab.</string>
 </resources>

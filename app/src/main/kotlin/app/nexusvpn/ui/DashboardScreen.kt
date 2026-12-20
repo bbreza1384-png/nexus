@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,9 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.nexusvpn.R
 import app.nexusvpn.core.ConnectionState
-import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.design.NexusCard
-import app.nexusvpn.engine.ConfigRepository
+import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.IpCheck
 import kotlinx.coroutines.delay
@@ -49,12 +46,11 @@ import org.koin.compose.koinInject
 fun DashboardScreen() {
     val context = LocalContext.current
     val bridge: EngineBridge = koinInject()
-    val repo: ConfigRepository = koinInject()
+    val repo: ProfileRepository = koinInject()
     val state by bridge.machine.state.collectAsState()
     val error by bridge.lastError.collectAsState()
 
-    var input by remember { mutableStateOf("") }
-    var resolution by remember { mutableStateOf(repo.resolved()) }
+    val selected = remember { repo.selected() }
     var ipResult by remember { mutableStateOf<IpCheck.Result?>(null) }
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -123,55 +119,22 @@ fun DashboardScreen() {
 
         Button(
             onClick = { if (running) bridge.stop(context) else onConnectClicked() },
-            enabled = !busy && (running || resolution is Resolution.Ok),
+            enabled = !busy && (running || selected != null),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(if (running) R.string.disconnect else R.string.connect))
         }
 
         NexusCard(Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.config_title), style = MaterialTheme.typography.titleMedium)
-            val res = resolution
-            when (res) {
-                is Resolution.Ok -> {
-                    Text(res.summary, style = MaterialTheme.typography.bodyLarge)
-                    res.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                }
-                is Resolution.Error -> Text(
-                    res.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+            Text(stringResource(R.string.dash_selected), style = MaterialTheme.typography.titleMedium)
+            if (selected != null) {
+                Text(selected.name, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    selected.protocol.uppercase() + " · " + selected.host + ":" + selected.port,
+                    style = MaterialTheme.typography.bodySmall,
                 )
-                null -> Text(stringResource(R.string.config_none), style = MaterialTheme.typography.bodyMedium)
-            }
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                label = { Text(stringResource(R.string.config_hint)) },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                minLines = 2,
-                maxLines = 5,
-                enabled = !running,
-            )
-            Row(
-                modifier = Modifier.padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Button(
-                    onClick = {
-                        repo.save(input)
-                        input = ""
-                        resolution = repo.resolved()
-                    },
-                    enabled = input.isNotBlank() && !running,
-                ) { Text(stringResource(R.string.config_save)) }
-                OutlinedButton(
-                    onClick = {
-                        repo.clear()
-                        resolution = null
-                    },
-                    enabled = resolution != null && !running,
-                ) { Text(stringResource(R.string.config_remove)) }
+            } else {
+                Text(stringResource(R.string.dash_no_server), style = MaterialTheme.typography.bodyMedium)
             }
         }
 

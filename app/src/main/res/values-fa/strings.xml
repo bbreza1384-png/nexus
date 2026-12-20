@@ -36,4 +36,11 @@
     <string name="notif_connected">متصل</string>
     <string name="notif_stopping">در حال توقف…</string>
     <string name="notif_stop">قطع اتصال</string>
+
+    <string name="import_hint">لینک‌ها (vless:// و vmess:// و trojan:// و ss:// و socks://) را هرکدام در یک خط، یا یک کانفیگ JSON بچسبانید</string>
+    <string name="import_button">وارد کردن</string>
+    <string name="import_result">اضافه شد %1$d · تکراری %2$d · ناموفق %3$d</string>
+    <string name="servers_empty">هنوز سروری نیست. لینک را بالا بچسبانید و «وارد کردن» را بزنید.</string>
+    <string name="dash_selected">سرور انتخاب‌شده</string>
+    <string name="dash_no_server">سروری انتخاب نشده. از تب «سرورها» اضافه کنید.</string>
 </resources>
