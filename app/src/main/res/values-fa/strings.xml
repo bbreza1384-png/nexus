@@ -43,4 +43,17 @@
     <string name="servers_empty">هنوز سروری نیست. لینک را بالا بچسبانید و «وارد کردن» را بزنید.</string>
     <string name="dash_selected">سرور انتخاب‌شده</string>
     <string name="dash_no_server">سروری انتخاب نشده. از تب «سرورها» اضافه کنید.</string>
+
+    <string name="test_servers">تست سرورها</string>
+    <string name="test_cancel">لغو تست (%1$d/%2$d)</string>
+    <string name="test_note">زمان واقعی برقراری اتصال TCP به هر سرور را از همین گوشی اندازه می‌گیرد، سه بار برای هر سرور.</string>
+    <string name="test_disconnect_first">اول VPN را قطع کنید، وگرنه تست تونل را اندازه می‌گیرد.</string>
+    <string name="sort_speed">مرتب‌سازی بر اساس سرعت</string>
+    <string name="sort_default">ترتیب پیش‌فرض</string>
+    <string name="select_fastest">انتخاب سریع‌ترین</string>
+    <string name="lat_untested">هنوز تست نشده</string>
+    <string name="lat_timeout">پاسخی نیامد</string>
+    <string name="lat_ms">%1$d میلی‌ثانیه</string>
+    <string name="lat_loss">%1$d از %2$d تلاش ناموفق</string>
+    <string name="tested_at">تست‌شده %1$s</string>
 </resources>
