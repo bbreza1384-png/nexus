@@ -1,1 +1,4 @@
-# Phase 1: no custom rules yet. Engine (libbox) keep-rules are added in Phase 2.
+# libbox (Go via gomobile) is called through JNI and reflection-like bridges.
+-keep class go.** { *; }
+-keep class io.nekohasekai.libbox.** { *; }
+-dontwarn go.**

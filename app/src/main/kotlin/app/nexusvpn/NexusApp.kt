@@ -8,6 +8,8 @@ import app.nexusvpn.core.Logger
 import app.nexusvpn.core.Redactor
 import app.nexusvpn.data.DatabaseFactory
 import app.nexusvpn.data.db.NexusDatabase
+import app.nexusvpn.engine.ConfigRepository
+import app.nexusvpn.engine.EngineBridge
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
@@ -29,6 +31,8 @@ val appModule = module {
     single<Logger> { AndroidLogger() }
     single<NexusDatabase> { DatabaseFactory.create(androidContext()) }
     single { ConnectionStateMachine() }
+    single { EngineBridge(get()) }
+    single { ConfigRepository(androidContext()) }
 }
 
 class NexusApp : Application() {

@@ -12,8 +12,28 @@
     <string name="state_reconnecting">Reconnecting</string>
     <string name="state_stopping">Stopping</string>
     <string name="state_failed">Failed</string>
-    <string name="engine_pending">The network engine is not integrated yet. It arrives in Phase 2.</string>
     <string name="servers_pending">Server list arrives in Phase 3.</string>
     <string name="subscriptions_pending">Subscription manager arrives in Phase 3.</string>
     <string name="settings_pending">Settings arrive in later phases.</string>
+
+    <string name="config_title">Configuration</string>
+    <string name="config_none">No configuration saved yet.</string>
+    <string name="config_hint">Paste a vless://, trojan:// or ss:// link, or a sing-box JSON config</string>
+    <string name="config_save">Save</string>
+    <string name="config_remove">Remove</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="last_error">Error: %1$s</string>
+    <string name="ip_title">Connection check</string>
+    <string name="ip_hint">Tap the button to see the public IP address the internet sees for this phone.</string>
+    <string name="ip_checking">Checking…</string>
+    <string name="ip_result">Public IP: %1$s (%2$s)</string>
+    <string name="ip_error">Check failed: %1$s</string>
+    <string name="ip_check">Check my IP</string>
+
+    <string name="notif_channel">VPN status</string>
+    <string name="notif_starting">Starting…</string>
+    <string name="notif_connected">Connected</string>
+    <string name="notif_stopping">Stopping…</string>
+    <string name="notif_stop">Disconnect</string>
 </resources>

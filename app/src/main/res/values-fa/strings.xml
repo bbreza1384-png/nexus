@@ -12,8 +12,28 @@
     <string name="state_reconnecting">اتصال مجدد</string>
     <string name="state_stopping">در حال توقف</string>
     <string name="state_failed">ناموفق</string>
-    <string name="engine_pending">موتور شبکه هنوز متصل نشده است. در فاز ۲ اضافه می‌شود.</string>
     <string name="servers_pending">فهرست سرورها در فاز ۳ اضافه می‌شود.</string>
     <string name="subscriptions_pending">مدیریت اشتراک در فاز ۳ اضافه می‌شود.</string>
     <string name="settings_pending">تنظیمات در فازهای بعدی اضافه می‌شود.</string>
+
+    <string name="config_title">پیکربندی</string>
+    <string name="config_none">هنوز پیکربندی ذخیره نشده است.</string>
+    <string name="config_hint">لینک vless:// یا trojan:// یا ss:// یا یک کانفیگ JSON را اینجا بچسبانید</string>
+    <string name="config_save">ذخیره</string>
+    <string name="config_remove">حذف</string>
+    <string name="connect">اتصال</string>
+    <string name="disconnect">قطع اتصال</string>
+    <string name="last_error">خطا: %1$s</string>
+    <string name="ip_title">بررسی اتصال</string>
+    <string name="ip_hint">با زدن دکمه، آی‌پی عمومی را که اینترنت برای این گوشی می‌بیند نشان می‌دهد.</string>
+    <string name="ip_checking">در حال بررسی…</string>
+    <string name="ip_result">آی‌پی عمومی: %1$s (%2$s)</string>
+    <string name="ip_error">بررسی ناموفق بود: %1$s</string>
+    <string name="ip_check">بررسی آی‌پی من</string>
+
+    <string name="notif_channel">وضعیت VPN</string>
+    <string name="notif_starting">در حال شروع…</string>
+    <string name="notif_connected">متصل</string>
+    <string name="notif_stopping">در حال توقف…</string>
+    <string name="notif_stop">قطع اتصال</string>
 </resources>

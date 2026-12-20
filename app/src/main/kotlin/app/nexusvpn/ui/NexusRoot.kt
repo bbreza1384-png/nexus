@@ -13,7 +13,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,10 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.nexusvpn.R
-import app.nexusvpn.core.ConnectionState
-import app.nexusvpn.core.ConnectionStateMachine
 import app.nexusvpn.design.NexusCard
-import org.koin.compose.koinInject
 
 private enum class Dest(val route: String, @StringRes val label: Int) {
     Dashboard("dashboard", R.string.nav_dashboard),
@@ -76,35 +72,8 @@ fun NexusRoot() {
 }
 
 @Composable
-private fun DashboardScreen() {
-    val machine: ConnectionStateMachine = koinInject()
-    val state by machine.state.collectAsState()
-    Box(Modifier.fillMaxSize().padding(24.dp)) {
-        NexusCard {
-            Text(stringResource(stateLabel(state)), style = MaterialTheme.typography.headlineMedium)
-            Text(
-                stringResource(R.string.engine_pending),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun InfoScreen(@StringRes text: Int) {
     Box(Modifier.fillMaxSize().padding(24.dp)) {
         NexusCard { Text(stringResource(text), style = MaterialTheme.typography.bodyLarge) }
     }
-}
-
-@StringRes
-private fun stateLabel(s: ConnectionState): Int = when (s) {
-    ConnectionState.STOPPED -> R.string.state_stopped
-    ConnectionState.STARTING -> R.string.state_starting
-    ConnectionState.CONNECTING -> R.string.state_connecting
-    ConnectionState.CONNECTED -> R.string.state_connected
-    ConnectionState.RECONNECTING -> R.string.state_reconnecting
-    ConnectionState.STOPPING -> R.string.state_stopping
-    ConnectionState.FAILED -> R.string.state_failed
 }
