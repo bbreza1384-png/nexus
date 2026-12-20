@@ -2,30 +2,26 @@ name: Apply code zip
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: Release tag that holds the zip
-        default: phase3a
-      asset:
-        description: Zip file name
+      zip:
+        description: Zip file in the repo root
         default: nexus-phase3a.zip
 permissions:
   contents: write
 jobs:
   apply:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Download and unpack
+      - name: Unpack
         run: |
-          gh release download "${{ inputs.tag }}" --repo "$GITHUB_REPOSITORY" -p "${{ inputs.asset }}" -D /tmp/z
-          unzip -o "/tmp/z/${{ inputs.asset }}" -d .
+          ls -l
+          unzip -o "${{ inputs.zip }}" -d .
+          rm -f "${{ inputs.zip }}"
           git status --short | head -30
       - name: Commit
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
-          git commit -m "Apply ${{ inputs.asset }}" || echo "nothing to commit"
+          git commit -m "Apply ${{ inputs.zip }}" || echo "nothing to commit"
           git push
