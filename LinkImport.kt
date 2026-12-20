@@ -1,0 +1,46 @@
+package app.nexusvpn.core.config
+
+import app.nexusvpn.core.Redactor
+import java.security.MessageDigest
+
+sealed interface ImportItem {
+    data class Ok(val link: ParsedLink, val fingerprint: String) : ImportItem
+    data class Failed(val label: String, val message: String) : ImportItem
+}
+
+object Fingerprint {
+    fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    /** Same server and credentials give the same fingerprint, whatever the link is called. */
+    fun of(link: ParsedLink): String {
+        val m = LinkedHashMap<String, Any?>(link.outbound)
+        m.remove("tag")
+        return sha256(MiniJson.write(m))
+    }
+}
+
+object LinkImport {
+    /** Accepts several links (one per line), or a pasted subscription body (base64 or plain list of links). */
+    fun parseMany(text: String): List<ImportItem> {
+        val expanded = expand(text.trim())
+        val lines = expanded.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .flatMap { l -> if (l.split("://").size > 2) l.split(Regex("\\s+")) else listOf(l) }
+            .filter { it.isNotEmpty() }
+        return lines.map { line ->
+            when (val r = ProxyLinkParser.parse(line)) {
+                is ParseResult.Ok -> ImportItem.Ok(r.link, Fingerprint.of(r.link))
+                is ParseResult.Error -> ImportItem.Failed(Redactor.redact(line).take(40), r.message)
+            }
+        }
+    }
+
+    private fun expand(t: String): String {
+        if (t.contains("://")) return t
+        val decoded = Base64Lite.decodeToString(t.filter { !it.isWhitespace() }) ?: return t
+        return if (decoded.contains("://")) decoded else t
+    }
+}
