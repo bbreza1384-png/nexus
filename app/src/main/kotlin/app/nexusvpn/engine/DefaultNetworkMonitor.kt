@@ -18,6 +18,7 @@ class DefaultNetworkMonitor(
     context: Context,
     private val service: VpnService,
     private val logger: Logger,
+    private val onChange: () -> Unit = {},
 ) {
     private val cm: ConnectivityManager = context.getSystemService(ConnectivityManager::class.java)
     private var callback: ConnectivityManager.NetworkCallback? = null
@@ -62,6 +63,7 @@ class DefaultNetworkMonitor(
                 lastIndex = -1
                 runCatching { service.setUnderlyingNetworks(null) }
                 l.updateDefaultInterface("", -1, false, false)
+                onChange()
             }
             return
         }
@@ -76,6 +78,7 @@ class DefaultNetworkMonitor(
         runCatching { service.setUnderlyingNetworks(arrayOf(best)) }
             .onFailure { logger.w("Network", "setUnderlyingNetworks failed: ${it.message}") }
         l.updateDefaultInterface(name, index, expensive, false)
+        onChange()
     }
 
     @Suppress("DEPRECATION")

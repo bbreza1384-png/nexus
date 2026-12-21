@@ -77,4 +77,7 @@
     <string name="kill_note">Android can block all traffic when the VPN drops. Open the system VPN settings, tap the gear next to this app, and turn on Always-on VPN and Block connections without VPN.</string>
     <string name="kill_button">Open Android VPN settings</string>
     <string name="settings_apply_note">Changes apply the next time you connect.</string>
+
+    <string name="notif_reconnecting">Connection lost, reconnecting…</string>
+    <string name="err_reconnect_failed">The connection was lost and could not be restored.</string>
 </resources>

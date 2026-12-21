@@ -77,4 +77,7 @@
     <string name="kill_note">اندروید می‌تواند هنگام قطع VPN همه ترافیک را مسدود کند. تنظیمات VPN سیستم را باز کنید، روی چرخ‌دنده کنار این برنامه بزنید و «Always-on VPN» و «Block connections without VPN» را روشن کنید.</string>
     <string name="kill_button">باز کردن تنظیمات VPN اندروید</string>
     <string name="settings_apply_note">تغییرات از اتصال بعدی اعمال می‌شود.</string>
+
+    <string name="notif_reconnecting">اتصال قطع شد، در حال اتصال مجدد…</string>
+    <string name="err_reconnect_failed">اتصال قطع شد و بازیابی نشد.</string>
 </resources>

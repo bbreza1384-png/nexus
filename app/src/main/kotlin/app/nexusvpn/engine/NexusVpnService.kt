@@ -16,9 +16,13 @@ import app.nexusvpn.core.ConnectionEvent
 import app.nexusvpn.core.ConnectionState
 import app.nexusvpn.core.Logger
 import app.nexusvpn.core.Redactor
+import app.nexusvpn.core.config.AppSettings
 import app.nexusvpn.core.config.Resolution
+import app.nexusvpn.core.config.SplitMode
 import app.nexusvpn.core.d
 import app.nexusvpn.core.e
+import app.nexusvpn.core.health.Backoff
+import app.nexusvpn.core.health.HealthTracker
 import app.nexusvpn.core.i
 import app.nexusvpn.core.w
 import io.nekohasekai.libbox.CommandServer
@@ -30,14 +34,21 @@ import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 class NexusVpnService : VpnService() {
@@ -58,11 +69,13 @@ class NexusVpnService : VpnService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engineLock = Mutex()
+    private val nudge = Channel<Unit>(Channel.CONFLATED)
 
     @Volatile private var server: CommandServer? = null
     @Volatile private var platform: NexusPlatform? = null
     @Volatile private var tunPfd: ParcelFileDescriptor? = null
     @Volatile private var activeConfig: String? = null
+    @Volatile private var monitorJob: Job? = null
 
     private val handler = object : CommandServerHandler {
         override fun connectSSHAgent(): Int = throw UnsupportedOperationException("not supported")
@@ -132,29 +145,44 @@ class NexusVpnService : VpnService() {
         scope.launch { engineLock.withLock { runEngine() } }
     }
 
+    /** Resolves the configuration, starts libbox and opens the tunnel. Throws on any failure. */
+    private fun startCore() {
+        val resolved = repo.resolved(effectiveSettings()) ?: throw IllegalStateException("No configuration saved")
+        val config = when (resolved) {
+            is Resolution.Ok -> resolved.configJson
+            is Resolution.Error -> throw IllegalStateException(resolved.message)
+        }
+        ensureLibboxSetup()
+        Libbox.checkConfig(config)
+        activeConfig = config
+
+        val p = NexusPlatform(this, logger) { nudge.trySend(Unit) }
+        platform = p
+        val srv = Libbox.newCommandServer(handler, p)
+        server = srv
+        srv.start()
+        bridge.machine.dispatch(ConnectionEvent.EngineStarted)
+        srv.startOrReloadService(config, OverrideOptions())
+    }
+
+    /** The app's own traffic must always use the tunnel, otherwise the health check would test the wrong path. */
+    private fun effectiveSettings(): AppSettings {
+        val s = settingsStore.load()
+        return when (s.splitMode) {
+            SplitMode.INCLUDE -> if (s.splitPackages.isEmpty()) s else s.copy(splitPackages = s.splitPackages + packageName)
+            SplitMode.EXCLUDE -> s.copy(splitPackages = s.splitPackages - packageName)
+            SplitMode.OFF -> s
+        }
+    }
+
     private fun runEngine() {
         val m = bridge.machine
         try {
-            val resolved = repo.resolved(settingsStore.load()) ?: throw IllegalStateException("No configuration saved")
-            val config = when (resolved) {
-                is Resolution.Ok -> resolved.configJson
-                is Resolution.Error -> throw IllegalStateException(resolved.message)
-            }
-            ensureLibboxSetup()
-            Libbox.checkConfig(config)
-            activeConfig = config
-
-            val p = NexusPlatform(this, logger)
-            platform = p
-            val srv = Libbox.newCommandServer(handler, p)
-            server = srv
-            srv.start()
-            m.dispatch(ConnectionEvent.EngineStarted)
-            srv.startOrReloadService(config, OverrideOptions())
-
+            startCore()
             if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
                 logger.i(TAG, "engine started, tunnel established")
                 showForeground(getString(R.string.notif_connected))
+                startMonitor()
             }
         } catch (t: Throwable) {
             logger.e(TAG, "engine start failed: ${t.message}", t)
@@ -174,6 +202,8 @@ class NexusVpnService : VpnService() {
             return
         }
         if (s == ConnectionState.STOPPING) return
+        monitorJob?.cancel()
+        monitorJob = null
         m.dispatch(ConnectionEvent.StopRequested)
         showForeground(getString(R.string.notif_stopping))
         scope.launch {
@@ -214,6 +244,75 @@ class NexusVpnService : VpnService() {
         } catch (t: Throwable) {
             setupDone.set(false)
             throw t
+        }
+    }
+
+    // ---- health monitoring and reconnection ------------------------------------------------
+
+    private fun startMonitor() {
+        monitorJob?.cancel()
+        monitorJob = scope.launch {
+            val tracker = HealthTracker()
+            while (isActive) {
+                val wait = if (tracker.consecutiveFailures == 0) 20_000L else 8_000L
+                val nudged = withTimeoutOrNull(wait) {
+                    nudge.receive()
+                    true
+                } ?: false
+                if (nudged) delay(3_000)
+                if (bridge.machine.state.value != ConnectionState.CONNECTED) continue
+                val ok = healthCheck()
+                if (!ok) logger.w(TAG, "health check failed (${tracker.consecutiveFailures + 1})")
+                if (tracker.record(ok)) reconnect()
+            }
+        }
+    }
+
+    /** Sends a real request through the tunnel. Returns false if it does not complete normally. */
+    private fun healthCheck(): Boolean = try {
+        val c = URL("https://www.gstatic.com/generate_204").openConnection() as HttpURLConnection
+        c.connectTimeout = 5_000
+        c.readTimeout = 5_000
+        c.instanceFollowRedirects = false
+        val code = c.responseCode
+        c.disconnect()
+        code == 204 || code == 200
+    } catch (e: Exception) {
+        false
+    }
+
+    private suspend fun reconnect() {
+        engineLock.withLock {
+            val m = bridge.machine
+            if (!m.dispatch(ConnectionEvent.ConnectionLost)) return
+            logger.w(TAG, "connection lost, reconnecting")
+            showForeground(getString(R.string.notif_reconnecting))
+            val delays = Backoff.reconnectDelaysMs
+            for (i in delays.indices) {
+                if (m.state.value != ConnectionState.RECONNECTING) return
+                if (delays[i] > 0) delay(delays[i])
+                if (m.state.value != ConnectionState.RECONNECTING) return
+                cleanup()
+                try {
+                    startCore()
+                    if (!healthCheck()) {
+                        delay(1_500)
+                        if (!healthCheck()) throw IllegalStateException("no connectivity after restart")
+                    }
+                    if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
+                        logger.i(TAG, "reconnected on attempt ${i + 1}")
+                        showForeground(getString(R.string.notif_connected))
+                    }
+                    return
+                } catch (t: Throwable) {
+                    logger.w(TAG, "reconnect attempt ${i + 1} failed: ${t.message}")
+                }
+            }
+            cleanup()
+            bridge.setError(getString(R.string.err_reconnect_failed))
+            m.dispatch(ConnectionEvent.ErrorOccurred)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
     }
 
@@ -298,6 +397,7 @@ class NexusVpnService : VpnService() {
 
     private fun textFor(s: ConnectionState): String = when (s) {
         ConnectionState.CONNECTED -> getString(R.string.notif_connected)
+        ConnectionState.RECONNECTING -> getString(R.string.notif_reconnecting)
         ConnectionState.STOPPING -> getString(R.string.notif_stopping)
         else -> getString(R.string.notif_starting)
     }

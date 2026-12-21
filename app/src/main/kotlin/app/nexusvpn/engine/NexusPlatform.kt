@@ -25,10 +25,11 @@ import io.nekohasekai.libbox.NetworkInterface as LbInterface
 class NexusPlatform(
     private val service: NexusVpnService,
     logger: Logger,
+    onNetworkChange: () -> Unit = {},
 ) : PlatformInterface {
 
     private val cm: ConnectivityManager = service.getSystemService(ConnectivityManager::class.java)
-    private val monitor = DefaultNetworkMonitor(service, service, logger)
+    private val monitor = DefaultNetworkMonitor(service, service, logger, onNetworkChange)
 
     fun stopMonitor() = monitor.stop()
 
