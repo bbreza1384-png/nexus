@@ -4,18 +4,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.nexusvpn.R
@@ -35,7 +35,20 @@ import app.nexusvpn.core.bench.ProbeResult
 import app.nexusvpn.core.bench.Ranking
 import app.nexusvpn.core.bench.ServerTester
 import app.nexusvpn.core.bench.Target
+import app.nexusvpn.design.CardHeader
+import app.nexusvpn.design.Nexus
+import app.nexusvpn.design.NexusButton
 import app.nexusvpn.design.NexusCard
+import app.nexusvpn.design.NexusGhostButton
+import app.nexusvpn.design.NexusIcon
+import app.nexusvpn.design.NexusIconButton
+import app.nexusvpn.design.NexusIcons
+import app.nexusvpn.design.NexusMeter
+import app.nexusvpn.design.NexusRadio
+import app.nexusvpn.design.ScreenTitle
+import app.nexusvpn.design.SignalBars
+import app.nexusvpn.design.StatusPill
+import app.nexusvpn.design.nexusTextFieldColors
 import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
@@ -43,11 +56,10 @@ import app.nexusvpn.engine.SocketConnector
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 fun ServersScreen() {
+    val p = Nexus.palette
     val repo: ProfileRepository = koinInject()
     val store: ProbeStore = koinInject()
     val bridge: EngineBridge = koinInject()
@@ -98,11 +110,18 @@ fun ServersScreen() {
     val progress = if (testing) results.values.count { it.testedAt >= testStartedAt } else 0
     val testable = servers.count { it.protocol != "json" }
 
+    // Real measurements only: the fastest servers that currently have a successful result.
+    val chart = servers
+        .mapNotNull { s -> results[s.id]?.takeIf { it.medianMs != null }?.let { s to it } }
+        .sortedBy { Ranking.score(it.second) }
+        .take(5)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item { ScreenTitle(stringResource(R.string.nav_servers)) }
         item {
             NexusCard(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -112,120 +131,175 @@ fun ServersScreen() {
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 6,
+                    colors = nexusTextFieldColors(),
+                    shape = MaterialTheme.shapes.medium,
                 )
-                Button(
+                Spacer(Modifier.height(14.dp))
+                NexusButton(
+                    text = stringResource(R.string.import_button),
                     onClick = {
                         report = repo.importText(input)
                         input = ""
                         reload()
                     },
                     enabled = input.isNotBlank(),
-                    modifier = Modifier.padding(top = 12.dp),
-                ) { Text(stringResource(R.string.import_button)) }
+                    icon = NexusIcons.Import,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 val r = report
                 if (r != null) {
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         stringResource(R.string.import_result, r.added, r.duplicates, r.failed.size),
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 12.dp),
+                        color = if (r.added > 0) p.success else p.textSecondary,
                     )
                     r.failed.take(3).forEach {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger)
                     }
                 }
             }
         }
         item {
             NexusCard(Modifier.fillMaxWidth()) {
-                Button(
+                CardHeader(NexusIcons.Bolt, stringResource(R.string.test_servers))
+                Spacer(Modifier.height(14.dp))
+                NexusButton(
+                    text = if (testing) stringResource(R.string.test_cancel, progress, testable)
+                    else stringResource(R.string.test_servers),
                     onClick = { if (testing) testJob?.cancel() else startTest() },
                     enabled = testing || (testable > 0 && !vpnBusy),
+                    icon = if (testing) NexusIcons.Close else NexusIcons.Bolt,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        if (testing) stringResource(R.string.test_cancel, progress, testable)
-                        else stringResource(R.string.test_servers)
-                    )
+                )
+                if (testing && testable > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    NexusMeter((progress.toFloat() / testable), p.accentSoft, Modifier.fillMaxWidth())
                 }
-                if (vpnBusy) {
-                    Text(
-                        stringResource(R.string.test_disconnect_first),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.test_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-                Row(
+                Text(
+                    if (vpnBusy) stringResource(R.string.test_disconnect_first) else stringResource(R.string.test_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (vpnBusy) p.warning else p.textSecondary,
                     modifier = Modifier.padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(onClick = { sortBySpeed = !sortBySpeed }) {
-                        Text(stringResource(if (sortBySpeed) R.string.sort_default else R.string.sort_speed))
-                    }
-                    OutlinedButton(
+                )
+                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NexusGhostButton(
+                        text = stringResource(if (sortBySpeed) R.string.sort_default else R.string.sort_speed),
+                        onClick = { sortBySpeed = !sortBySpeed },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NexusGhostButton(
+                        text = stringResource(R.string.select_fastest),
                         onClick = { selectFastest() },
                         enabled = !testing && servers.any { Ranking.fastest(listOfNotNull(results[it.id])) != null },
-                    ) { Text(stringResource(R.string.select_fastest)) }
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        if (chart.isNotEmpty()) {
+            item {
+                val best = chart.first().second.medianMs!!.coerceAtLeast(1L)
+                NexusCard(Modifier.fillMaxWidth()) {
+                    CardHeader(NexusIcons.Pulse, stringResource(R.string.chart_title))
+                    Spacer(Modifier.height(16.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        chart.forEach { (server, r) ->
+                            val ms = r.medianMs!!
+                            val level = qualityLevel(r)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        server.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        stringResource(R.string.lat_ms, ms.toInt()),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = qualityColor(level),
+                                    )
+                                }
+                                // Bar length is relative to the fastest server in this list.
+                                NexusMeter(best.toFloat() / ms.toFloat(), qualityColor(level), Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                 }
             }
         }
         if (servers.isEmpty()) {
-            item { Text(stringResource(R.string.servers_empty), style = MaterialTheme.typography.bodyMedium) }
+            item {
+                Text(
+                    stringResource(R.string.servers_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.textSecondary,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
         }
         items(shown, key = { it.id }) { s ->
-            NexusCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = s.id == selected,
-                        onClick = {
-                            repo.select(s.id)
-                            reload()
-                        },
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val probe = results[s.id]
+            val level = qualityLevel(probe)
+            NexusCard(
+                Modifier.fillMaxWidth(),
+                highlighted = s.id == selected,
+                onClick = {
+                    repo.select(s.id)
+                    reload()
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    NexusRadio(selected = s.id == selected)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            s.protocol.uppercase() + " · " + s.host + ":" + s.port,
-                            style = MaterialTheme.typography.bodySmall,
+                            s.host + ":" + s.port,
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                            color = p.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            latencyLabel(results[s.id]),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusPill(s.protocol.uppercase(), p.accentSoft)
+                        }
                     }
-                    TextButton(onClick = {
-                        repo.toggleFavorite(s.id, !s.favorite)
-                        reload()
-                    }) { Text(if (s.favorite) "★" else "☆") }
-                    TextButton(onClick = {
-                        repo.delete(s.id)
-                        results.remove(s.id)
-                        reload()
-                    }) { Text("✕") }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SignalBars(level, qualityColor(level))
+                    }
+                }
+                Text(
+                    latencyLabel(probe),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (level > 0) qualityColor(level) else p.textTertiary,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                    NexusIconButton(
+                        icon = NexusIcons.Star,
+                        onClick = {
+                            repo.toggleFavorite(s.id, !s.favorite)
+                            reload()
+                        },
+                        tint = if (s.favorite) p.warning else p.textTertiary,
+                        filled = s.favorite,
+                        description = stringResource(R.string.cd_favorite),
+                    )
+                    NexusIconButton(
+                        icon = NexusIcons.Trash,
+                        onClick = {
+                            repo.delete(s.id)
+                            results.remove(s.id)
+                            reload()
+                        },
+                        tint = p.textTertiary,
+                        description = stringResource(R.string.cd_delete),
+                    )
                 }
             }
         }
     }
-}
-
-@Composable
-private fun latencyLabel(r: ProbeResult?): String {
-    if (r == null) return stringResource(R.string.lat_untested)
-    val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.testedAt))
-    val ms = r.medianMs
-    val head = if (ms == null) {
-        stringResource(R.string.lat_timeout)
-    } else {
-        stringResource(R.string.lat_ms, ms.toInt())
-    }
-    val loss = if (r.failures > 0 && ms != null) " · " + stringResource(R.string.lat_loss, r.failures, r.attempts) else ""
-    return head + loss + " · " + stringResource(R.string.tested_at, time)
 }

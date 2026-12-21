@@ -11,6 +11,7 @@ import app.nexusvpn.data.db.NexusDatabase
 import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.SettingsStore
+import app.nexusvpn.engine.ConnectionClock
 import app.nexusvpn.engine.EngineBridge
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
@@ -34,6 +35,7 @@ val appModule = module {
     single<NexusDatabase> { DatabaseFactory.create(androidContext()) }
     single { ConnectionStateMachine() }
     single { EngineBridge(get()) }
+    single(createdAtStart = true) { ConnectionClock(get()) }
     single { ProfileRepository(get(), androidContext()) }
     single { ProbeStore(androidContext()) }
     single { SettingsStore(androidContext()) }

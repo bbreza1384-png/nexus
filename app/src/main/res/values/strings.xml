@@ -13,7 +13,7 @@
     <string name="state_stopping">Stopping</string>
     <string name="state_failed">Failed</string>
     <string name="servers_pending">Server list arrives in Phase 3.</string>
-    <string name="subscriptions_pending">Subscription manager arrives in Phase 3.</string>
+    <string name="subscriptions_pending">Subscription links will be managed here in an upcoming update.</string>
     <string name="settings_pending">Settings arrive in later phases.</string>
 
     <string name="config_title">Configuration</string>
@@ -85,4 +85,20 @@
     <string name="rules_block">Blocked domains</string>
     <string name="diag_title">Connection diagnostics</string>
     <string name="diag_run">Run check</string>
+    <string name="dash_hint_idle">Tap the orb to connect</string>
+    <string name="dash_hint_working">Establishing a secure tunnel…</string>
+    <string name="dash_hint_failed">Tap the orb to try again</string>
+    <string name="dash_online_for">Connected for %1$s</string>
+    <string name="ip_label">Public IP</string>
+    <string name="chart_title">Fastest servers</string>
+    <string name="cd_favorite">Favorite</string>
+    <string name="cd_delete">Delete server</string>
+    <string name="diag_network">Network</string>
+    <string name="diag_vpn">VPN</string>
+    <string name="diag_dns">DNS</string>
+    <string name="diag_http">HTTP</string>
+    <string name="diag_ok">OK</string>
+    <string name="diag_fail">Failed</string>
+    <string name="diag_active">Active</string>
+    <string name="diag_inactive">Inactive</string>
 </resources>

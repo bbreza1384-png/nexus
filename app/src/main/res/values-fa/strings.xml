@@ -13,7 +13,7 @@
     <string name="state_stopping">در حال توقف</string>
     <string name="state_failed">ناموفق</string>
     <string name="servers_pending">فهرست سرورها در فاز ۳ اضافه می‌شود.</string>
-    <string name="subscriptions_pending">مدیریت اشتراک در فاز ۳ اضافه می‌شود.</string>
+    <string name="subscriptions_pending">مدیریت لینک‌های اشتراک در یکی از به‌روزرسانی‌های بعدی اینجا اضافه می‌شود.</string>
     <string name="settings_pending">تنظیمات در فازهای بعدی اضافه می‌شود.</string>
 
     <string name="config_title">پیکربندی</string>
@@ -85,4 +85,20 @@
     <string name="rules_block">دامنه‌های مسدود</string>
     <string name="diag_title">عیب‌یابی اتصال</string>
     <string name="diag_run">بررسی</string>
+    <string name="dash_hint_idle">برای اتصال، دایره را لمس کنید</string>
+    <string name="dash_hint_working">در حال برقراری تونل امن…</string>
+    <string name="dash_hint_failed">برای تلاش دوباره، دایره را لمس کنید</string>
+    <string name="dash_online_for">مدت اتصال: %1$s</string>
+    <string name="ip_label">آی‌پی عمومی</string>
+    <string name="chart_title">سریع‌ترین سرورها</string>
+    <string name="cd_favorite">علاقه‌مندی</string>
+    <string name="cd_delete">حذف سرور</string>
+    <string name="diag_network">شبکه</string>
+    <string name="diag_vpn">وی‌پی‌ان</string>
+    <string name="diag_dns">DNS</string>
+    <string name="diag_http">HTTP</string>
+    <string name="diag_ok">سالم</string>
+    <string name="diag_fail">ناموفق</string>
+    <string name="diag_active">فعال</string>
+    <string name="diag_inactive">غیرفعال</string>
 </resources>

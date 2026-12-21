@@ -5,19 +5,25 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,17 +33,38 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.nexusvpn.R
 import app.nexusvpn.core.ConnectionState
+import app.nexusvpn.design.CardHeader
+import app.nexusvpn.design.Nexus
 import app.nexusvpn.design.NexusCard
-import app.nexusvpn.engine.ProfileRepository
+import app.nexusvpn.design.NexusGhostButton
+import app.nexusvpn.design.NexusIcon
+import app.nexusvpn.design.NexusIcons
+import app.nexusvpn.design.OrbPhase
+import app.nexusvpn.design.PowerOrb
+import app.nexusvpn.design.SignalBars
+import app.nexusvpn.design.StatusPill
+import app.nexusvpn.engine.ConnectionClock
 import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.IpCheck
+import app.nexusvpn.engine.ProbeStore
+import app.nexusvpn.engine.ProfileRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -45,14 +72,20 @@ import org.koin.compose.koinInject
 @Composable
 fun DashboardScreen() {
     val context = LocalContext.current
+    val p = Nexus.palette
     val bridge: EngineBridge = koinInject()
     val repo: ProfileRepository = koinInject()
+    val probes: ProbeStore = koinInject()
+    val clock: ConnectionClock = koinInject()
     val state by bridge.machine.state.collectAsState()
     val error by bridge.lastError.collectAsState()
+    val since by clock.connectedSince.collectAsState()
 
     val selected = remember(state) { repo.selected() }
+    val probe = remember(selected?.id) { selected?.let { probes.load()[it.id] } }
     var ipResult by remember { mutableStateOf<IpCheck.Result?>(null) }
     var checking by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
 
     fun runIpCheck() {
@@ -94,75 +127,167 @@ fun DashboardScreen() {
         }
     }
 
+    // The timer counts from the moment the engine really reached CONNECTED (see ConnectionClock).
+    LaunchedEffect(since) {
+        val start = since
+        if (start == null) {
+            elapsed = 0L
+        } else {
+            while (true) {
+                elapsed = (SystemClock.elapsedRealtime() - start) / 1000L
+                delay(1000L)
+            }
+        }
+    }
+
     val running = state == ConnectionState.STARTING || state == ConnectionState.CONNECTING ||
         state == ConnectionState.CONNECTED || state == ConnectionState.RECONNECTING
     val busy = state == ConnectionState.STOPPING
+
+    val phase = when (state) {
+        ConnectionState.STOPPED -> OrbPhase.IDLE
+        ConnectionState.CONNECTED -> OrbPhase.ONLINE
+        ConnectionState.FAILED -> OrbPhase.ERROR
+        else -> OrbPhase.WORKING
+    }
+    val stateColor = when (phase) {
+        OrbPhase.IDLE -> p.textTertiary
+        OrbPhase.WORKING -> p.warning
+        OrbPhase.ONLINE -> p.success
+        OrbPhase.ERROR -> p.danger
+    }
+    val label = stringResource(stateLabel(state))
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        NexusCard(Modifier.fillMaxWidth()) {
-            Text(stringResource(stateLabel(state)), style = MaterialTheme.typography.headlineMedium)
-            val e = error
-            if (state == ConnectionState.FAILED && e != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NexusIcon(NexusIcons.ShieldCheck, tint = p.accentSoft, iconSize = 28.dp, strokeWidth = 2f)
+                Text(
+                    stringResource(R.string.app_name),
+                    style = TextStyle(
+                        brush = Brush.horizontalGradient(listOf(p.textPrimary, p.accentSoft)),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+            StatusPill(label, stateColor)
+        }
+
+        Spacer(Modifier.height(4.dp))
+        PowerOrb(
+            phase = phase,
+            enabled = !busy && (running || selected != null),
+            onClick = { if (running) bridge.stop(context) else onConnectClicked() },
+            description = stringResource(if (running) R.string.disconnect else R.string.connect),
+        )
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, style = MaterialTheme.typography.headlineMedium)
+            val hint = when {
+                state == ConnectionState.CONNECTED -> stringResource(R.string.dash_online_for, formatDuration(elapsed))
+                state == ConnectionState.FAILED -> stringResource(R.string.dash_hint_failed)
+                state == ConnectionState.STOPPING -> stringResource(R.string.state_stopping)
+                phase == OrbPhase.WORKING -> stringResource(R.string.dash_hint_working)
+                selected == null -> stringResource(R.string.dash_no_server)
+                else -> stringResource(R.string.dash_hint_idle)
+            }
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                color = p.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        val e = error
+        if (state == ConnectionState.FAILED && e != null) {
+            NexusCard(Modifier.fillMaxWidth(), tint = p.danger) {
                 Text(
                     stringResource(R.string.last_error, e),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    color = p.danger,
                 )
             }
         }
 
-        Button(
-            onClick = { if (running) bridge.stop(context) else onConnectClicked() },
-            enabled = !busy && (running || selected != null),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(if (running) R.string.disconnect else R.string.connect))
-        }
-
         NexusCard(Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.dash_selected), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.dash_selected), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+            Spacer(Modifier.height(12.dp))
             if (selected != null) {
-                Text(selected.name, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    selected.protocol.uppercase() + " · " + selected.host + ":" + selected.port,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) { NexusIcon(NexusIcons.Globe, tint = p.accentSoft, iconSize = 26.dp) }
+                    Column(Modifier.weight(1f)) {
+                        Text(selected.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            selected.protocol.uppercase() + " · " + selected.host + ":" + selected.port,
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                            color = p.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val ms = probe?.medianMs
+                    if (ms != null) {
+                        val level = qualityLevel(probe)
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SignalBars(level, qualityColor(level))
+                            Text(
+                                stringResource(R.string.lat_ms, ms.toInt()),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = p.textSecondary,
+                            )
+                        }
+                    }
+                }
             } else {
-                Text(stringResource(R.string.dash_no_server), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.dash_no_server), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
             }
         }
 
         NexusCard(Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.ip_title), style = MaterialTheme.typography.titleMedium)
+            CardHeader(NexusIcons.Pin, stringResource(R.string.ip_title))
+            Spacer(Modifier.height(14.dp))
             val r = ipResult
             if (checking) {
-                Text(stringResource(R.string.ip_checking), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.ip_checking), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
             } else if (r == null) {
-                Text(stringResource(R.string.ip_hint), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.ip_hint), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
             } else if (r.error != null) {
-                Text(
-                    stringResource(R.string.ip_error, r.error),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                Text(stringResource(R.string.ip_error, r.error), style = MaterialTheme.typography.bodyMedium, color = p.danger)
             } else {
-                Text(
-                    stringResource(R.string.ip_result, r.ip ?: "?", r.country ?: "?"),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.ip_label), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+                        Text(
+                            r.ip ?: "?",
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    StatusPill(r.country ?: "?", p.accentSoft)
+                }
             }
-            OutlinedButton(
+            Spacer(Modifier.height(14.dp))
+            NexusGhostButton(
+                text = stringResource(R.string.ip_check),
                 onClick = { runIpCheck() },
                 enabled = !checking,
-                modifier = Modifier.padding(top = 12.dp),
-            ) { Text(stringResource(R.string.ip_check)) }
+                icon = NexusIcons.Pulse,
+            )
         }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
