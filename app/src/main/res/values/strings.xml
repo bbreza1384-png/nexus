@@ -56,4 +56,25 @@
     <string name="lat_ms">%1$d ms</string>
     <string name="lat_loss">%1$d of %2$d tries failed</string>
     <string name="tested_at">tested %1$s</string>
+
+    <string name="dns_title">DNS server</string>
+    <string name="dns_cloudflare">Cloudflare (1.1.1.1)</string>
+    <string name="dns_google">Google (8.8.8.8)</string>
+    <string name="dns_quad9">Quad9 (9.9.9.9)</string>
+    <string name="dns_custom">Custom</string>
+    <string name="dns_custom_hint">IP address, for example 1.1.1.1</string>
+    <string name="dns_invalid">Enter a valid IPv4 or IPv6 address</string>
+    <string name="ipv6_title">IPv6 addresses</string>
+    <string name="ipv6_note">Turning this off stops apps from receiving IPv6 addresses. IPv6 traffic is still captured by the tunnel, so nothing leaks around it.</string>
+    <string name="split_title">Split tunneling</string>
+    <string name="split_off">Off: all apps use the VPN</string>
+    <string name="split_exclude">Selected apps bypass the VPN</string>
+    <string name="split_include">Only selected apps use the VPN</string>
+    <string name="split_choose">Choose apps</string>
+    <string name="split_hide">Hide app list</string>
+    <string name="split_count">%1$d apps selected</string>
+    <string name="kill_title">Kill switch</string>
+    <string name="kill_note">Android can block all traffic when the VPN drops. Open the system VPN settings, tap the gear next to this app, and turn on Always-on VPN and Block connections without VPN.</string>
+    <string name="kill_button">Open Android VPN settings</string>
+    <string name="settings_apply_note">Changes apply the next time you connect.</string>
 </resources>

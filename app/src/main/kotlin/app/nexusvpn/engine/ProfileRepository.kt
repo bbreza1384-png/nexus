@@ -1,6 +1,7 @@
 package app.nexusvpn.engine
 
 import android.content.Context
+import app.nexusvpn.core.config.AppSettings
 import app.nexusvpn.core.config.Fingerprint
 import app.nexusvpn.core.config.ImportItem
 import app.nexusvpn.core.config.JsonReader
@@ -104,7 +105,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     }
 
     /** The ready-to-run sing-box configuration for the selected server, or null if none is selected. */
-    fun resolved(): Resolution? {
+    fun resolved(settings: AppSettings = AppSettings()): Resolution? {
         val id = selectedId() ?: return null
         val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull() ?: return null
         val plain = try {
@@ -122,7 +123,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val outbound = parsed as? Map<String, Any?>
             ?: return Resolution.Error("The saved server is damaged. Remove it and import it again.")
         return Resolution.Ok(
-            SingBoxConfigBuilder.build(outbound),
+            SingBoxConfigBuilder.build(outbound, settings),
             row.protocol.uppercase() + " · " + row.host + ":" + row.port,
             emptyList(),
         )

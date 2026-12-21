@@ -53,6 +53,7 @@ class NexusVpnService : VpnService() {
 
     private val bridge: EngineBridge by inject()
     private val repo: ProfileRepository by inject()
+    private val settingsStore: SettingsStore by inject()
     private val logger: Logger by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -134,7 +135,7 @@ class NexusVpnService : VpnService() {
     private fun runEngine() {
         val m = bridge.machine
         try {
-            val resolved = repo.resolved() ?: throw IllegalStateException("No configuration saved")
+            val resolved = repo.resolved(settingsStore.load()) ?: throw IllegalStateException("No configuration saved")
             val config = when (resolved) {
                 is Resolution.Ok -> resolved.configJson
                 is Resolution.Error -> throw IllegalStateException(resolved.message)

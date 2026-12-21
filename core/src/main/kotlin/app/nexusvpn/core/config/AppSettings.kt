@@ -1,0 +1,62 @@
+package app.nexusvpn.core.config
+
+enum class SplitMode { OFF, EXCLUDE, INCLUDE }
+
+/** User settings that shape the generated sing-box configuration. */
+data class AppSettings(
+    val dnsPreset: String = "cloudflare",
+    val customDns: String = "",
+    val ipv6: Boolean = true,
+    val splitMode: SplitMode = SplitMode.OFF,
+    val splitPackages: Set<String> = emptySet(),
+) {
+    fun dnsServer(): String = when (dnsPreset) {
+        "google" -> "8.8.8.8"
+        "quad9" -> "9.9.9.9"
+        "custom" -> if (isValidDns(customDns)) customDns.trim() else "1.1.1.1"
+        else -> "1.1.1.1"
+    }
+
+    fun toJson(): String = MiniJson.write(
+        linkedMapOf<String, Any?>(
+            "dns" to dnsPreset,
+            "customDns" to customDns,
+            "ipv6" to ipv6,
+            "splitMode" to splitMode.name,
+            "splitPackages" to splitPackages.sorted(),
+        )
+    )
+
+    companion object {
+        private val ipv4 = Regex("""^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$""")
+
+        fun isValidDns(text: String): Boolean {
+            val s = text.trim()
+            if (ipv4.matches(s)) return true
+            return s.count { it == ':' } >= 2 &&
+                s.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+        }
+
+        fun fromJson(text: String?): AppSettings {
+            if (text.isNullOrBlank()) return AppSettings()
+            val m = try {
+                JsonReader.parse(text) as? Map<*, *>
+            } catch (e: IllegalArgumentException) {
+                null
+            } ?: return AppSettings()
+            val mode = try {
+                SplitMode.valueOf(m["splitMode"]?.toString() ?: "OFF")
+            } catch (e: IllegalArgumentException) {
+                SplitMode.OFF
+            }
+            val packages = (m["splitPackages"] as? List<*>)?.mapNotNull { it as? String }?.toSet() ?: emptySet()
+            return AppSettings(
+                dnsPreset = m["dns"] as? String ?: "cloudflare",
+                customDns = m["customDns"] as? String ?: "",
+                ipv6 = m["ipv6"] as? Boolean ?: true,
+                splitMode = mode,
+                splitPackages = packages,
+            )
+        }
+    }
+}

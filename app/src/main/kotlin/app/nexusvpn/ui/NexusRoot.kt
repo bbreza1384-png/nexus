@@ -66,7 +66,7 @@ fun NexusRoot() {
             composable(Dest.Dashboard.route) { DashboardScreen() }
             composable(Dest.Servers.route) { ServersScreen() }
             composable(Dest.Subscriptions.route) { InfoScreen(R.string.subscriptions_pending) }
-            composable(Dest.Settings.route) { InfoScreen(R.string.settings_pending) }
+            composable(Dest.Settings.route) { SettingsScreen() }
         }
     }
 }

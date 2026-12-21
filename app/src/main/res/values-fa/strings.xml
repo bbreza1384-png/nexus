@@ -56,4 +56,25 @@
     <string name="lat_ms">%1$d میلی‌ثانیه</string>
     <string name="lat_loss">%1$d از %2$d تلاش ناموفق</string>
     <string name="tested_at">تست‌شده %1$s</string>
+
+    <string name="dns_title">سرور DNS</string>
+    <string name="dns_cloudflare">کلودفلر (1.1.1.1)</string>
+    <string name="dns_google">گوگل (8.8.8.8)</string>
+    <string name="dns_quad9">Quad9 (9.9.9.9)</string>
+    <string name="dns_custom">دلخواه</string>
+    <string name="dns_custom_hint">آدرس IP، مثلاً 1.1.1.1</string>
+    <string name="dns_invalid">یک آدرس IPv4 یا IPv6 معتبر وارد کنید</string>
+    <string name="ipv6_title">آدرس‌های IPv6</string>
+    <string name="ipv6_note">با خاموش کردن، برنامه‌ها آدرس IPv6 دریافت نمی‌کنند. ترافیک IPv6 همچنان وارد تونل می‌شود، پس چیزی نشت نمی‌کند.</string>
+    <string name="split_title">تقسیم تونل</string>
+    <string name="split_off">خاموش: همه برنامه‌ها از VPN استفاده می‌کنند</string>
+    <string name="split_exclude">برنامه‌های انتخاب‌شده بدون VPN کار کنند</string>
+    <string name="split_include">فقط برنامه‌های انتخاب‌شده از VPN استفاده کنند</string>
+    <string name="split_choose">انتخاب برنامه‌ها</string>
+    <string name="split_hide">بستن فهرست برنامه‌ها</string>
+    <string name="split_count">%1$d برنامه انتخاب شده</string>
+    <string name="kill_title">کیل‌سوییچ</string>
+    <string name="kill_note">اندروید می‌تواند هنگام قطع VPN همه ترافیک را مسدود کند. تنظیمات VPN سیستم را باز کنید، روی چرخ‌دنده کنار این برنامه بزنید و «Always-on VPN» و «Block connections without VPN» را روشن کنید.</string>
+    <string name="kill_button">باز کردن تنظیمات VPN اندروید</string>
+    <string name="settings_apply_note">تغییرات از اتصال بعدی اعمال می‌شود.</string>
 </resources>

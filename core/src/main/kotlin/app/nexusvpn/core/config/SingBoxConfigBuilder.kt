@@ -3,32 +3,39 @@ package app.nexusvpn.core.config
 /** Builds a complete sing-box (1.14 format) client configuration around one proxy outbound. */
 object SingBoxConfigBuilder {
 
-    fun build(
-        proxyOutbound: Map<String, Any?>,
-        dnsRemote: String = "1.1.1.1",
-        dnsDirect: String = "1.1.1.1",
-    ): String {
+    fun build(proxyOutbound: Map<String, Any?>, settings: AppSettings = AppSettings()): String {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
+        val dns = settings.dnsServer()
+
+        // The tunnel always carries IPv6 so that IPv6 traffic can never leak around it.
+        // Turning IPv6 off only stops the resolver from handing out IPv6 addresses.
+        val tun = linkedMapOf<String, Any?>(
+            "type" to "tun",
+            "tag" to "tun-in",
+            "address" to listOf("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
+            "auto_route" to true,
+            "stack" to "system",
+        )
+        if (settings.splitPackages.isNotEmpty()) {
+            when (settings.splitMode) {
+                SplitMode.EXCLUDE -> tun["exclude_package"] = settings.splitPackages.sorted()
+                SplitMode.INCLUDE -> tun["include_package"] = settings.splitPackages.sorted()
+                SplitMode.OFF -> {}
+            }
+        }
+
         val config = linkedMapOf<String, Any?>(
             "log" to linkedMapOf<String, Any?>("level" to "info", "timestamp" to true),
             "dns" to linkedMapOf<String, Any?>(
                 "servers" to listOf(
-                    linkedMapOf<String, Any?>("type" to "udp", "tag" to "dns-remote", "server" to dnsRemote, "detour" to "proxy"),
-                    linkedMapOf<String, Any?>("type" to "udp", "tag" to "dns-direct", "server" to dnsDirect),
+                    linkedMapOf<String, Any?>("type" to "udp", "tag" to "dns-remote", "server" to dns, "detour" to "proxy"),
+                    linkedMapOf<String, Any?>("type" to "udp", "tag" to "dns-direct", "server" to dns),
                 ),
                 "final" to "dns-remote",
-                "strategy" to "prefer_ipv4",
+                "strategy" to (if (settings.ipv6) "prefer_ipv4" else "ipv4_only"),
             ),
-            "inbounds" to listOf(
-                linkedMapOf<String, Any?>(
-                    "type" to "tun",
-                    "tag" to "tun-in",
-                    "address" to listOf("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
-                    "auto_route" to true,
-                    "stack" to "system",
-                ),
-            ),
+            "inbounds" to listOf(tun),
             "outbounds" to listOf(
                 proxy,
                 linkedMapOf<String, Any?>("type" to "direct", "tag" to "direct"),
