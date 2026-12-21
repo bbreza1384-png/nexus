@@ -9,6 +9,8 @@ data class AppSettings(
     val ipv6: Boolean = true,
     val splitMode: SplitMode = SplitMode.OFF,
     val splitPackages: Set<String> = emptySet(),
+    val directDomains: String = "",
+    val blockDomains: String = "",
 ) {
     fun dnsServer(): String = when (dnsPreset) {
         "google" -> "8.8.8.8"
@@ -24,10 +26,18 @@ data class AppSettings(
             "ipv6" to ipv6,
             "splitMode" to splitMode.name,
             "splitPackages" to splitPackages.sorted(),
+            "directDomains" to directDomains,
+            "blockDomains" to blockDomains,
         )
     )
 
     companion object {
+        /** Splits user text into clean domain suffixes. */
+        fun domains(text: String): List<String> = text.split(',', ' ', '\n')
+            .map { it.trim().lowercase().removePrefix("*.").removePrefix(".") }
+            .filter { it.isNotEmpty() && '/' !in it && ':' !in it }
+            .distinct()
+
         private val ipv4 = Regex("""^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$""")
 
         fun isValidDns(text: String): Boolean {
@@ -56,6 +66,8 @@ data class AppSettings(
                 ipv6 = m["ipv6"] as? Boolean ?: true,
                 splitMode = mode,
                 splitPackages = packages,
+                directDomains = m["directDomains"] as? String ?: "",
+                blockDomains = m["blockDomains"] as? String ?: "",
             )
         }
     }

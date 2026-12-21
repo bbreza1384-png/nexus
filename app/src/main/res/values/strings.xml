@@ -80,4 +80,9 @@
 
     <string name="notif_reconnecting">Connection lost, reconnecting…</string>
     <string name="err_reconnect_failed">The connection was lost and could not be restored.</string>
+    <string name="rules_title">Routing rules</string>
+    <string name="rules_direct">Direct domains (no VPN)</string>
+    <string name="rules_block">Blocked domains</string>
+    <string name="diag_title">Connection diagnostics</string>
+    <string name="diag_run">Run check</string>
 </resources>

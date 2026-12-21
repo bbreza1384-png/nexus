@@ -2,6 +2,13 @@ package app.nexusvpn.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URL
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -162,9 +169,62 @@ fun SettingsScreen() {
             }
         }
         item {
+            NexusCard(Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.rules_title), style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = s.directDomains,
+                    onValueChange = { update(s.copy(directDomains = it)) },
+                    label = { Text(stringResource(R.string.rules_direct)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = s.blockDomains,
+                    onValueChange = { update(s.copy(blockDomains = it)) },
+                    label = { Text(stringResource(R.string.rules_block)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        item { DiagnosticsCard() }
+        item {
             Text(stringResource(R.string.settings_apply_note), style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun DiagnosticsCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var report by remember { mutableStateOf("") }
+    NexusCard(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.diag_title), style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = {
+            report = "…"
+            scope.launch { report = withContext(Dispatchers.IO) { diagnose(context) } }
+        }) { Text(stringResource(R.string.diag_run)) }
+        Text(report, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun diagnose(context: Context): String {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+    @Suppress("DEPRECATION")
+    val caps = cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }
+    val physical = caps.any {
+        !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+    val vpn = caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+    val dns = runCatching { InetAddress.getByName("www.gstatic.com") }.isSuccess
+    val http = runCatching {
+        val c = URL("https://www.gstatic.com/generate_204").openConnection() as HttpURLConnection
+        c.connectTimeout = 5_000
+        c.readTimeout = 5_000
+        try { c.responseCode == 204 } finally { c.disconnect() }
+    }.getOrDefault(false)
+    fun mark(ok: Boolean) = if (ok) "✅" else "❌"
+    return "Network ${mark(physical)}\nVPN ${mark(vpn)}\nDNS ${mark(dns)}\nHTTP ${mark(http)}"
 }
 
 @Composable

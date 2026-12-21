@@ -43,10 +43,14 @@ object SingBoxConfigBuilder {
             "route" to linkedMapOf<String, Any?>(
                 "auto_detect_interface" to true,
                 "default_domain_resolver" to "dns-direct",
-                "rules" to listOf(
+                "rules" to listOfNotNull(
                     linkedMapOf<String, Any?>("action" to "sniff"),
                     linkedMapOf<String, Any?>("protocol" to "dns", "action" to "hijack-dns"),
                     linkedMapOf<String, Any?>("ip_is_private" to true, "outbound" to "direct"),
+                    AppSettings.domains(settings.blockDomains).takeIf { it.isNotEmpty() }
+                        ?.let { linkedMapOf<String, Any?>("domain_suffix" to it, "action" to "reject") },
+                    AppSettings.domains(settings.directDomains).takeIf { it.isNotEmpty() }
+                        ?.let { linkedMapOf<String, Any?>("domain_suffix" to it, "outbound" to "direct") },
                 ),
                 "final" to "proxy",
             ),

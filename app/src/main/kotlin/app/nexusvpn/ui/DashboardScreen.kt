@@ -50,7 +50,7 @@ fun DashboardScreen() {
     val state by bridge.machine.state.collectAsState()
     val error by bridge.lastError.collectAsState()
 
-    val selected = remember { repo.selected() }
+    val selected = remember(state) { repo.selected() }
     var ipResult by remember { mutableStateOf<IpCheck.Result?>(null) }
     var checking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

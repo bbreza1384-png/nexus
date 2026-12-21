@@ -3,7 +3,9 @@ package app.nexusvpn.engine
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.net.IpPrefix
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -14,6 +16,7 @@ import androidx.core.app.ServiceCompat
 import app.nexusvpn.R
 import app.nexusvpn.core.ConnectionEvent
 import app.nexusvpn.core.ConnectionState
+import app.nexusvpn.core.bench.Ranking
 import app.nexusvpn.core.Logger
 import app.nexusvpn.core.Redactor
 import app.nexusvpn.core.config.AppSettings
@@ -65,6 +68,7 @@ class NexusVpnService : VpnService() {
     private val bridge: EngineBridge by inject()
     private val repo: ProfileRepository by inject()
     private val settingsStore: SettingsStore by inject()
+    private val probes: ProbeStore by inject()
     private val logger: Logger by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -109,7 +113,8 @@ class NexusVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startEngine()
+            // SERVICE_INTERFACE: started by Android's Always-on VPN.
+            ACTION_START, SERVICE_INTERFACE -> startEngine()
             ACTION_STOP -> stopEngine()
             else -> if (bridge.machine.state.value == ConnectionState.STOPPED) stopSelf()
         }
@@ -288,9 +293,16 @@ class NexusVpnService : VpnService() {
             logger.w(TAG, "connection lost, reconnecting")
             showForeground(getString(R.string.notif_reconnecting))
             val delays = Backoff.reconnectDelaysMs
-            for (i in delays.indices) {
+            var i = 0
+            while (i < delays.size) {
                 if (m.state.value != ConnectionState.RECONNECTING) return
                 if (delays[i] > 0) delay(delays[i])
+                // Offline (e.g. airplane mode): wait without spending attempts. The old tunnel stays up meanwhile.
+                if (!hasPhysicalNetwork()) {
+                    logger.i(TAG, "no network, waiting")
+                    while (!hasPhysicalNetwork()) delay(1_000)
+                    delay(2_000) // let the new network settle
+                }
                 if (m.state.value != ConnectionState.RECONNECTING) return
                 cleanup()
                 try {
@@ -306,13 +318,62 @@ class NexusVpnService : VpnService() {
                     return
                 } catch (t: Throwable) {
                     logger.w(TAG, "reconnect attempt ${i + 1} failed: ${t.message}")
+                    // An attempt that failed because the network vanished again does not count.
+                    if (hasPhysicalNetwork()) i++
                 }
             }
+            if (failover()) return
+            if (m.state.value != ConnectionState.RECONNECTING) return
             cleanup()
             bridge.setError(getString(R.string.err_reconnect_failed))
             m.dispatch(ConnectionEvent.ErrorOccurred)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+        }
+    }
+
+    /** Tries up to three other servers, best test result first. Restores the old selection if all fail. */
+    private suspend fun failover(): Boolean {
+        val m = bridge.machine
+        val original = repo.selectedId() ?: return false
+        val results = probes.load()
+        val others = repo.list().map { it.id }
+            .filter { it != original }
+            .sortedBy { Ranking.score(results[it]) }
+            .take(3)
+        for (id in others) {
+            while (!hasPhysicalNetwork()) delay(1_000)
+            if (m.state.value != ConnectionState.RECONNECTING) return false
+            cleanup()
+            repo.select(id)
+            try {
+                startCore()
+                if (!healthCheck()) {
+                    delay(1_500)
+                    if (!healthCheck()) throw IllegalStateException("no connectivity")
+                }
+                if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
+                    logger.i(TAG, "failover succeeded")
+                    showForeground(getString(R.string.notif_connected))
+                }
+                return true
+            } catch (t: Throwable) {
+                logger.w(TAG, "failover attempt failed: ${t.message}")
+            }
+        }
+        repo.select(original)
+        return false
+    }
+
+    /** True when a non-VPN network with internet capability exists. */
+    @Suppress("DEPRECATION")
+    private fun hasPhysicalNetwork(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        return cm.allNetworks.any { n ->
+            val caps = cm.getNetworkCapabilities(n)
+            caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
         }
     }
 

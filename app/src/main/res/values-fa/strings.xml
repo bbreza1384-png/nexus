@@ -80,4 +80,9 @@
 
     <string name="notif_reconnecting">اتصال قطع شد، در حال اتصال مجدد…</string>
     <string name="err_reconnect_failed">اتصال قطع شد و بازیابی نشد.</string>
+    <string name="rules_title">قوانین مسیریابی</string>
+    <string name="rules_direct">دامنه‌های بدون VPN</string>
+    <string name="rules_block">دامنه‌های مسدود</string>
+    <string name="diag_title">عیب‌یابی اتصال</string>
+    <string name="diag_run">بررسی</string>
 </resources>
