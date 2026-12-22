@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +90,7 @@ fun SubscriptionsScreen() {
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<SubscriptionStore.Sub?>(null) }
 
     val trimmed = input.trim()
     val isHttp = trimmed.startsWith("http://", ignoreCase = true)
@@ -105,6 +108,27 @@ fun SubscriptionsScreen() {
             }
         }
         subs = repo.list()
+    }
+
+    val doomed = pendingDelete
+    if (doomed != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.sub_delete_title)) },
+            text = { Text(stringResource(R.string.sub_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val removed = repo.delete(doomed.id)
+                    pendingDelete = null
+                    subs = repo.list()
+                    message = context.getString(R.string.sub_deleted, removed)
+                    messageIsError = false
+                }) { Text(stringResource(R.string.sub_delete_confirm), color = p.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.sub_delete_cancel)) }
+            },
+        )
     }
 
     LazyColumn(
@@ -201,10 +225,7 @@ fun SubscriptionsScreen() {
                         show(outcome)
                     }
                 },
-                onDelete = {
-                    repo.delete(sub.id)
-                    subs = repo.list()
-                },
+                onDelete = { pendingDelete = sub },
             )
         }
     }

@@ -120,4 +120,10 @@
     <string name="sub_err_url">لینکی وارد کنید که با https:// شروع شود</string>
     <string name="sub_err_network">دریافت اشتراک ناموفق بود: %1$s</string>
     <string name="sub_err_empty">هیچ سرور پشتیبانی‌شده‌ای در این اشتراک پیدا نشد.</string>
+    <string name="sub_delete_title">این اشتراک حذف شود؟</string>
+    <string name="sub_delete_body">سرورهایی که از این اشتراک آمده‌اند هم حذف می‌شوند. سرورهایی که خودتان اضافه کرده‌اید می‌مانند.</string>
+    <string name="sub_delete_confirm">حذف</string>
+    <string name="sub_delete_cancel">انصراف</string>
+    <string name="sub_deleted">اشتراک حذف شد. %1$d سرور پاک شد.</string>
+    <string name="dash_no_traffic">تونل برقرار است، اما داده‌ای از این سرور عبور نمی‌کند. ممکن است سرور خاموش یا مسدود باشد. در تب «سرورها» سرور دیگری انتخاب کنید و «تست سرورها» را بزنید.</string>
 </resources>

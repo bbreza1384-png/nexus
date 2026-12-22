@@ -147,6 +147,28 @@ class ProxyLinkParserTest {
         assertTrue(err("vmess://abc").contains("VMess"))
         assertTrue(err("hello world").contains("Unrecognised"))
     }
+    @Test
+    fun websocketTlsDropsH2FromAlpn() {
+        val l = ok("vless://11111111-1111-1111-1111-111111111111@example.com:443?type=ws&security=tls&host=cdn.example.com&path=%2Fws&alpn=h2%2Chttp%2F1.1#N")
+        val tls = l.outbound["tls"] as Map<*, *>
+        assertEquals(listOf("http/1.1"), tls["alpn"])
+    }
+
+    @Test
+    fun missingSniFallsBackToHostForWebsocket() {
+        val l = ok("vless://11111111-1111-1111-1111-111111111111@example.com:443?type=ws&security=tls&host=cdn.example.com#N")
+        val tls = l.outbound["tls"] as Map<*, *>
+        assertEquals("cdn.example.com", tls["server_name"])
+    }
+
+    @Test
+    fun htmlEscapedAmpersandsAreUnderstood() {
+        val l = ok("vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls&amp;sni=a.example&amp;type=ws#N")
+        val tls = l.outbound["tls"] as Map<*, *>
+        assertEquals("a.example", tls["server_name"])
+        val transport = l.outbound["transport"] as Map<*, *>
+        assertEquals("ws", transport["type"])
+    }
 }
 
 class SingBoxConfigBuilderTest {

@@ -21,7 +21,14 @@ class SubscriptionRepository(
 
     fun list(): List<SubscriptionStore.Sub> = store.list()
 
-    fun delete(id: Long) = store.delete(id)
+    /** Deletes the subscription together with the servers it added, and returns how many servers were removed. */
+    fun delete(id: Long): Int {
+        val removed = profiles.deleteGroup(groupOf(id))
+        store.delete(id)
+        return removed
+    }
+
+    private fun groupOf(id: Long): String = "sub:" + id
 
     suspend fun add(rawUrl: String, allowHttp: Boolean): Outcome {
         val url = rawUrl.trim()
@@ -74,12 +81,12 @@ class SubscriptionRepository(
             return Outcome.Failed(Reason.NETWORK, message)
         }
         val body = fetched.body.trim()
-        val importable = if (body.startsWith("{")) body else LinkImport.linkLines(body).joinToString("\n")
+        val importable = if (body.startsWith("{")) body else LinkImport.subscriptionLines(body).joinToString("\n")
         if (importable.isBlank()) {
             if (!isNew) store.upsert(sub.copy(lastError = "No supported servers"))
             return Outcome.Failed(Reason.EMPTY)
         }
-        val report = withContext(Dispatchers.IO) { profiles.importText(importable) }
+        val report = withContext(Dispatchers.IO) { profiles.importText(importable, groupOf(sub.id)) }
         val total = report.added + report.duplicates
         if (total == 0 && isNew) {
             return Outcome.Failed(Reason.EMPTY, report.failed.firstOrNull())

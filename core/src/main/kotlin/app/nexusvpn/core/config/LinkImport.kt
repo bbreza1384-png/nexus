@@ -36,6 +36,20 @@ object LinkImport {
     /** Only the lines that look like share links. Used for subscriptions, which may carry header or status lines. */
     fun linkLines(text: String): List<String> = splitLines(text).filter { it.contains("://") }
 
+    /**
+     * Link lines of a subscription, without the decoy entries some providers add at the top of the list
+     * (for example a fake server on 127.0.0.1 that only carries a message in its name).
+     */
+    fun subscriptionLines(text: String): List<String> = linkLines(text).filterNot { line ->
+        val r = ProxyLinkParser.parse(line)
+        r is ParseResult.Ok && isPlaceholderHost(r.link.server)
+    }
+
+    private fun isPlaceholderHost(host: String): Boolean {
+        val h = host.lowercase()
+        return h == "localhost" || h == "0.0.0.0" || h == "::" || h == "::1" || h.startsWith("127.")
+    }
+
     private fun splitLines(text: String): List<String> {
         val expanded = expand(text.trim())
         return expanded.lines()

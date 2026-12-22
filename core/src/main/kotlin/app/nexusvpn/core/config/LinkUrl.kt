@@ -13,7 +13,7 @@ internal data class LinkUrl(
 
 internal object LinkUrlParser {
     fun parse(link: String): LinkUrl? {
-        val s = link.trim()
+        val s = link.trim().replace("&amp;", "&")
         val schemeEnd = s.indexOf("://")
         if (schemeEnd <= 0) return null
         val scheme = s.substring(0, schemeEnd).lowercase()

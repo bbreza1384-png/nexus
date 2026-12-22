@@ -103,6 +103,11 @@ class LinkImportTest {
         val body = "STATUS=ok\n$a\ntrojan://pw@b.example.com:443\nREMARKS=test"
         assertEquals(2, LinkImport.linkLines(body).size)
     }
+    @Test
+    fun subscriptionLinesDropPlaceholderServers() {
+        val body = "vless://u@127.0.0.1:1?security=none#fake\nvless://u@example.com:443?security=none#real"
+        assertEquals(1, LinkImport.subscriptionLines(body).size)
+    }
 }
 
 class SubscriptionInfoTest {

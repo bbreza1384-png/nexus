@@ -209,6 +209,7 @@ object ProxyLinkParser {
         (field("sni") ?: field("host"))?.let { q["sni"] = it }
         field("alpn")?.let { q["alpn"] = it }
         field("fp")?.let { q["fp"] = it }
+        field("net")?.let { q["type"] = it }
         tlsBlock(q, "none", warnings)?.let { out["tls"] = it }
         val tq = linkedMapOf<String, String>()
         tq["type"] = field("net") ?: "tcp"
@@ -258,8 +259,15 @@ object ProxyLinkParser {
         if (security == "none") return null
         require(security == "tls" || security == "reality") { "Security \"$security\" is not supported yet" }
         val tls = linkedMapOf<String, Any?>("enabled" to true)
-        (q["sni"] ?: q["peer"])?.takeIf { it.isNotEmpty() }?.let { tls["server_name"] = it }
-        val alpn = q["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        val transportType = (q["type"] ?: "tcp").lowercase()
+        val httpLike = transportType == "ws" || transportType == "httpupgrade" || transportType == "http" || transportType == "h2"
+        // Like other clients, fall back to the Host header for the TLS server name when the link has no sni.
+        val serverName = (q["sni"] ?: q["peer"])?.takeIf { it.isNotEmpty() }
+            ?: q["host"]?.takeIf { it.isNotEmpty() && httpLike }
+        if (serverName != null) tls["server_name"] = serverName
+        var alpn = q["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        // WebSocket and HTTP upgrade only work over HTTP/1.1. Offering h2 makes the server pick it and the tunnel carries no data.
+        if (alpn != null && (transportType == "ws" || transportType == "httpupgrade")) alpn = alpn.filter { it != "h2" }
         if (!alpn.isNullOrEmpty()) tls["alpn"] = alpn
         val fp = q["fp"]?.takeIf { it.isNotEmpty() && it != "none" }
         if (security == "reality" || fp != null) {

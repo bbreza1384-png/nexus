@@ -57,26 +57,27 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         }
     }
 
-    fun importText(text: String): ImportReport {
+    /** [group] tags every server of this import, so a subscription can later remove exactly its own servers. */
+    fun importText(text: String, group: String? = null): ImportReport {
         val t = text.trim()
         if (t.isEmpty()) return ImportReport(0, 0, listOf("Nothing to import"))
-        val report = if (t.startsWith("{")) importJson(t) else importLinks(t)
+        val report = if (t.startsWith("{")) importJson(t, group) else importLinks(t, group)
         if (selectedId() == null) list().firstOrNull()?.let { select(it.id) }
         return report
     }
 
-    private fun importJson(json: String): ImportReport {
+    private fun importJson(json: String, group: String?): ImportReport {
         val ok = try {
             JsonReader.parse(json) is Map<*, *>
         } catch (e: IllegalArgumentException) {
             false
         }
         if (!ok) return ImportReport(0, 0, listOf("The JSON is not valid"))
-        val added = insert("sing-box JSON", "json", "-", 0, json, Fingerprint.sha256(json))
+        val added = insert("sing-box JSON", "json", "-", 0, json, Fingerprint.sha256(json), group)
         return if (added) ImportReport(1, 0, emptyList()) else ImportReport(0, 1, emptyList())
     }
 
-    private fun importLinks(text: String): ImportReport {
+    private fun importLinks(text: String, group: String?): ImportReport {
         var added = 0
         var duplicates = 0
         val failed = mutableListOf<String>()
@@ -87,7 +88,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
                     val l = item.link
                     val inserted = insert(
                         l.name ?: l.server, l.protocol, l.server, l.port,
-                        MiniJson.write(l.outbound), item.fingerprint,
+                        MiniJson.write(l.outbound), item.fingerprint, group,
                     )
                     if (inserted) added++ else duplicates++
                 }
@@ -96,12 +97,31 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         return ImportReport(added, duplicates, failed)
     }
 
-    private fun insert(name: String, protocol: String, host: String, port: Int, config: String, fingerprint: String): Boolean {
-        if (db.nexusQueries.profileIdByFingerprint(fingerprint).executeAsOneOrNull() != null) return false
+    private fun insert(
+        name: String, protocol: String, host: String, port: Int, config: String, fingerprint: String, group: String?,
+    ): Boolean {
+        if (db.nexusQueries.profileIdByFingerprint(fingerprint).executeAsOneOrNull() != null) {
+            // Already stored. If it has no owner yet, the subscription adopts it.
+            if (group != null) db.nexusQueries.claimProfile(group, fingerprint)
+            return false
+        }
         db.nexusQueries.insertProfile(
-            name, protocol, host, port.toLong(), SecretBox.encrypt(config), fingerprint, null, System.currentTimeMillis(),
+            name, protocol, host, port.toLong(), SecretBox.encrypt(config), fingerprint, group, System.currentTimeMillis(),
         )
         return true
+    }
+
+    /** Removes every server that belongs to [group] and returns how many were removed. */
+    fun deleteGroup(group: String): Int {
+        val ids = db.nexusQueries.selectIdsByGroup(group).executeAsList()
+        if (ids.isEmpty()) return 0
+        val selected = selectedId()
+        db.nexusQueries.deleteProfilesByGroup(group)
+        if (selected != null && selected in ids) {
+            selectedFile.delete()
+            list().firstOrNull()?.let { select(it.id) }
+        }
+        return ids.size
     }
 
     /** The ready-to-run sing-box configuration for the selected server, or null if none is selected. */

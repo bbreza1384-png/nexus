@@ -120,4 +120,10 @@
     <string name="sub_err_url">Enter a link that starts with https://</string>
     <string name="sub_err_network">Could not download the subscription: %1$s</string>
     <string name="sub_err_empty">No supported servers were found in this subscription.</string>
+    <string name="sub_delete_title">Delete this subscription?</string>
+    <string name="sub_delete_body">The servers that came from it will be removed too. Servers you added yourself stay.</string>
+    <string name="sub_delete_confirm">Delete</string>
+    <string name="sub_delete_cancel">Cancel</string>
+    <string name="sub_deleted">Subscription deleted. %1$d servers removed.</string>
+    <string name="dash_no_traffic">The tunnel is up, but no data is passing through this server. It may be offline or blocked. Pick another server in the Servers tab and run Test servers.</string>
 </resources>

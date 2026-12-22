@@ -218,6 +218,13 @@ fun DashboardScreen() {
             }
         }
 
+        val check = ipResult
+        if (state == ConnectionState.CONNECTED && !checking && check != null && check.error != null) {
+            NexusCard(Modifier.fillMaxWidth(), tint = p.warning) {
+                Text(stringResource(R.string.dash_no_traffic), style = MaterialTheme.typography.bodyMedium, color = p.warning)
+            }
+        }
+
         NexusCard(Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.dash_selected), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
             Spacer(Modifier.height(12.dp))

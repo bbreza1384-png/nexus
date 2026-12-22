@@ -41,5 +41,14 @@ UPDATE profile SET favorite = ? WHERE id = ?;
 deleteProfile:
 DELETE FROM profile WHERE id = ?;
 
+selectIdsByGroup:
+SELECT id FROM profile WHERE groupName = ?;
+
+deleteProfilesByGroup:
+DELETE FROM profile WHERE groupName = ?;
+
+claimProfile:
+UPDATE profile SET groupName = ? WHERE fingerprint = ? AND groupName IS NULL;
+
 selectAllSubscriptions:
 SELECT * FROM subscription ORDER BY name ASC;
