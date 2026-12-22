@@ -8,6 +8,7 @@ import app.nexusvpn.core.config.JsonReader
 import app.nexusvpn.core.config.LinkImport
 import app.nexusvpn.core.config.MiniJson
 import app.nexusvpn.core.config.Resolution
+import app.nexusvpn.core.config.ShareLink
 import app.nexusvpn.core.config.SingBoxConfigBuilder
 import app.nexusvpn.data.db.NexusDatabase
 import java.io.File
@@ -46,6 +47,15 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
 
     fun toggleFavorite(id: Long, value: Boolean) {
         db.nexusQueries.setFavorite(if (value) 1L else 0L, id)
+    }
+
+    /** The share link (or JSON) of one server. It contains the server's credentials. */
+    fun shareText(id: Long): String? {
+        val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull() ?: return null
+        val plain = runCatching { SecretBox.decrypt(row.configEncrypted) }.getOrNull() ?: return null
+        if (row.protocol == "json") return plain
+        val outbound = runCatching { JsonReader.parse(plain) }.getOrNull() as? Map<*, *> ?: return null
+        return ShareLink.of(row.name, outbound)
     }
 
     fun delete(id: Long) {

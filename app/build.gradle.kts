@@ -11,8 +11,8 @@ android {
         applicationId = "app.nexusvpn.client"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // libbox is built for arm64 only (see .github/workflows/libbox3.yml)
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -41,4 +41,5 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.koin.android)
     implementation(libs.koin.compose)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

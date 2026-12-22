@@ -13,6 +13,8 @@ data class AppSettings(
     val blockDomains: String = "",
     /** When on, Connect tests the servers, picks the fastest one that really carries traffic and connects to it. */
     val autoFastest: Boolean = true,
+    /** How old a subscription may get before it is refreshed on app start. 0 turns this off. */
+    val subscriptionHours: Int = 12,
 ) {
     fun dnsServer(): String = when (dnsPreset) {
         "google" -> "8.8.8.8"
@@ -31,6 +33,7 @@ data class AppSettings(
             "directDomains" to directDomains,
             "blockDomains" to blockDomains,
             "autoFastest" to autoFastest,
+            "subscriptionHours" to subscriptionHours,
         )
     )
 
@@ -72,6 +75,7 @@ data class AppSettings(
                 directDomains = m["directDomains"] as? String ?: "",
                 blockDomains = m["blockDomains"] as? String ?: "",
                 autoFastest = m["autoFastest"] as? Boolean ?: true,
+                subscriptionHours = (m["subscriptionHours"] as? Number)?.toInt() ?: 12,
             )
         }
     }

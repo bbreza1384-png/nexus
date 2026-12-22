@@ -50,6 +50,7 @@ import app.nexusvpn.design.NexusCard
 import app.nexusvpn.design.NexusIcon
 import app.nexusvpn.design.NexusIcons
 import app.nexusvpn.design.ScreenTitle
+import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.engine.SubscriptionRepository
 import org.koin.compose.koinInject
 
@@ -57,20 +58,21 @@ private enum class Dest(val route: String, @StringRes val label: Int, val icon: 
     Dashboard("dashboard", R.string.nav_dashboard, NexusIcons.Shield),
     Servers("servers", R.string.nav_servers, NexusIcons.Globe),
     Subscriptions("subscriptions", R.string.nav_subscriptions, NexusIcons.Layers),
+    Lab("lab", R.string.nav_lab, NexusIcons.Pulse),
     Settings("settings", R.string.nav_settings, NexusIcons.Sliders),
 }
 
 /** Height of the floating bottom bar. Screens add it to their bottom padding so content can scroll underneath it. */
 internal val LocalBottomBarPadding = compositionLocalOf { 0.dp }
 
-private const val SUBSCRIPTION_MAX_AGE_MS = 12L * 60L * 60L * 1000L
-
 @Composable
 fun NexusRoot() {
     val subscriptions: SubscriptionRepository = koinInject()
+    val settings: SettingsStore = koinInject()
     LaunchedEffect(Unit) {
-        // Quietly refresh subscriptions that are older than 12 hours. Failures are stored on the subscription.
-        runCatching { subscriptions.refreshStale(SUBSCRIPTION_MAX_AGE_MS) }
+        // Quietly refresh old subscriptions. Failures are stored on the subscription.
+        val hours = settings.load().subscriptionHours
+        if (hours > 0) runCatching { subscriptions.refreshStale(hours * 3_600_000L) }
     }
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
@@ -101,6 +103,7 @@ fun NexusRoot() {
                 composable(Dest.Dashboard.route) { DashboardScreen() }
                 composable(Dest.Servers.route) { ServersScreen() }
                 composable(Dest.Subscriptions.route) { SubscriptionsScreen() }
+                composable(Dest.Lab.route) { LabScreen() }
                 composable(Dest.Settings.route) { SettingsScreen() }
             }
             }

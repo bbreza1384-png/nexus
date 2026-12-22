@@ -1,5 +1,17 @@
 package app.nexusvpn.ui
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -95,6 +107,49 @@ fun ServersScreen() {
         settingsStore.save(settingsStore.load().copy(autoFastest = on))
     }
 
+    var query by remember { mutableStateOf("") }
+    var pendingExport by remember { mutableStateOf<String?>(null) }
+
+    fun importNow(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty() || importing) return
+        val isLink = (text.startsWith("https://", ignoreCase = true) || text.startsWith("http://", ignoreCase = true)) &&
+            text.none { it.isWhitespace() }
+        if (isLink) {
+            // A web link is a subscription: download it and add every server it lists.
+            importing = true
+            scope.launch {
+                val outcome = subscriptions.add(text, allowHttp = false)
+                importing = false
+                report = when (outcome) {
+                    is SubscriptionRepository.Outcome.Done -> {
+                        input = ""
+                        ProfileRepository.ImportReport(outcome.added, outcome.duplicates, outcome.problems)
+                    }
+                    is SubscriptionRepository.Outcome.Failed ->
+                        ProfileRepository.ImportReport(0, 0, listOf(failureMessage(context, outcome)))
+                }
+                reload()
+            }
+        } else {
+            report = repo.importText(text)
+            input = ""
+            reload()
+        }
+    }
+
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result -> result.contents?.let { importNow(it) } }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val text = withContext(Dispatchers.IO) { readTextFile(context, uri) }
+            if (text == null) {
+                report = ProfileRepository.ImportReport(0, 0, listOf(context.getString(R.string.import_file_error)))
+            } else {
+                importNow(text)
+            }
+        }
+    }
+
     fun startTest() {
         if (testing) return
         val targets = servers.filter { it.protocol != "json" && it.protocol != "hysteria2" }.map { Target(it.id, it.host, it.port) }
@@ -111,7 +166,11 @@ fun ServersScreen() {
         }
     }
 
-    val shown = if (sortBySpeed) servers.sortedBy { Ranking.score(results[it.id]) } else servers
+    val sorted = if (sortBySpeed) servers.sortedBy { Ranking.score(results[it.id]) } else servers
+    val needle = query.trim()
+    val shown = if (needle.isEmpty()) sorted else sorted.filter {
+        it.name.contains(needle, true) || it.host.contains(needle, true) || it.protocol.contains(needle, true)
+    }
     val progress = if (testing) results.values.count { it.testedAt >= testStartedAt } else 0
     val testable = servers.count { it.protocol != "json" && it.protocol != "hysteria2" }
 
@@ -154,36 +213,43 @@ fun ServersScreen() {
                 Spacer(Modifier.height(14.dp))
                 NexusButton(
                     text = if (importing) stringResource(R.string.sub_fetching) else stringResource(R.string.import_button),
-                    onClick = {
-                        val text = input.trim()
-                        val isLink = (text.startsWith("https://", ignoreCase = true) || text.startsWith("http://", ignoreCase = true)) &&
-                            text.none { it.isWhitespace() }
-                        if (isLink) {
-                            // A web link is a subscription: download it and add every server it lists.
-                            importing = true
-                            scope.launch {
-                                val outcome = subscriptions.add(text, allowHttp = false)
-                                importing = false
-                                report = when (outcome) {
-                                    is SubscriptionRepository.Outcome.Done -> {
-                                        input = ""
-                                        ProfileRepository.ImportReport(outcome.added, outcome.duplicates, outcome.problems)
-                                    }
-                                    is SubscriptionRepository.Outcome.Failed ->
-                                        ProfileRepository.ImportReport(0, 0, listOf(failureMessage(context, outcome)))
-                                }
-                                reload()
-                            }
-                        } else {
-                            report = repo.importText(input)
-                            input = ""
-                            reload()
-                        }
-                    },
+                    onClick = { importNow(input) },
                     enabled = input.isNotBlank() && !importing,
                     icon = NexusIcons.Import,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NexusGhostButton(
+                        text = stringResource(R.string.import_paste),
+                        onClick = {
+                            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                            if (text.isNullOrBlank()) {
+                                report = ProfileRepository.ImportReport(0, 0, listOf(context.getString(R.string.clipboard_empty)))
+                            } else {
+                                importNow(text)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NexusGhostButton(
+                        text = stringResource(R.string.import_scan),
+                        onClick = {
+                            scanner.launch(
+                                ScanOptions()
+                                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                    .setBeepEnabled(false)
+                                    .setOrientationLocked(false),
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NexusGhostButton(
+                        text = stringResource(R.string.import_file),
+                        onClick = { filePicker.launch(arrayOf("*/*")) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 val r = report
                 if (r != null) {
                     Spacer(Modifier.height(12.dp))
@@ -271,6 +337,26 @@ fun ServersScreen() {
                 )
             }
         }
+        if (servers.isNotEmpty()) {
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.search_servers)) },
+                    singleLine = true,
+                    colors = nexusTextFieldColors(),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                NexusGhostButton(
+                    text = stringResource(R.string.export_all),
+                    onClick = { pendingExport = shown.mapNotNull { repo.shareText(it.id) }.joinToString("\n") },
+                    enabled = shown.isNotEmpty(),
+                    icon = NexusIcons.Share,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+        }
         items(shown, key = { it.id }) { s ->
             val probe = results[s.id]
             val level = qualityLevel(probe)
@@ -320,6 +406,12 @@ fun ServersScreen() {
                         description = stringResource(R.string.cd_favorite),
                     )
                     NexusIconButton(
+                        icon = NexusIcons.Share,
+                        onClick = { pendingExport = repo.shareText(s.id) },
+                        tint = p.textTertiary,
+                        description = stringResource(R.string.cd_share),
+                    )
+                    NexusIconButton(
                         icon = NexusIcons.Trash,
                         onClick = {
                             repo.delete(s.id)
@@ -333,4 +425,38 @@ fun ServersScreen() {
             }
         }
     }
+
+    pendingExport?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pendingExport = null },
+            title = { Text(stringResource(R.string.export_title)) },
+            text = { Text(stringResource(R.string.export_warning)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingExport = null
+                    shareText(context, text)
+                }) { Text(stringResource(R.string.export_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingExport = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
 }
+
+private fun readTextFile(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            out.write(buffer, 0, n)
+            require(out.size() <= MAX_FILE_BYTES)
+        }
+        out.toString("UTF-8")
+    }
+}.getOrNull()
+
+private const val MAX_FILE_BYTES = 1024 * 1024
+

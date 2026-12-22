@@ -219,6 +219,30 @@ fun SettingsScreen() {
             }
         }
         item { DiagnosticsCard() }
+        item {
+            NexusCard(Modifier.fillMaxWidth()) {
+                CardHeader(NexusIcons.Clock, stringResource(R.string.sub_interval_title))
+                Spacer(Modifier.height(8.dp))
+                listOf(6, 12, 24).forEach { h ->
+                    OptionRow(s.subscriptionHours == h, stringResource(R.string.sub_interval_hours, h)) { update(s.copy(subscriptionHours = h)) }
+                }
+                OptionRow(s.subscriptionHours == 0, stringResource(R.string.sub_interval_off)) { update(s.copy(subscriptionHours = 0)) }
+            }
+        }
+        item {
+            NexusCard(Modifier.fillMaxWidth()) {
+                CardHeader(NexusIcons.Shield, stringResource(R.string.about_title))
+                val version = remember {
+                    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+                }
+                Text(
+                    stringResource(R.string.about_text, version),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.textSecondary,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+        }
     }
 }
 

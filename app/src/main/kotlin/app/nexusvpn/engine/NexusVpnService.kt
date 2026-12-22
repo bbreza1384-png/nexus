@@ -221,14 +221,21 @@ class NexusVpnService : VpnService() {
         }
     }
 
-    private fun cleanup() {
+    /**
+     * Stops the engine. With [keepTunnel] the VPN interface stays open (libbox only holds a duplicate of its
+     * descriptor), so apps cannot send traffic around the VPN while the engine restarts. Packets are dropped
+     * until the next [openTun] replaces the interface.
+     */
+    private fun cleanup(keepTunnel: Boolean = false) {
         runCatching { server?.closeService() }.onFailure { logger.w(TAG, "closeService: ${it.message}") }
         runCatching { server?.close() }.onFailure { logger.w(TAG, "close: ${it.message}") }
         server = null
         runCatching { platform?.stopMonitor() }
         platform = null
-        runCatching { tunPfd?.close() }
-        tunPfd = null
+        if (!keepTunnel) {
+            runCatching { tunPfd?.close() }
+            tunPfd = null
+        }
         activeConfig = null
     }
 
@@ -300,11 +307,14 @@ class NexusVpnService : VpnService() {
                 // Offline (e.g. airplane mode): wait without spending attempts. The old tunnel stays up meanwhile.
                 if (!hasPhysicalNetwork()) {
                     logger.i(TAG, "no network, waiting")
-                    while (!hasPhysicalNetwork()) delay(1_000)
+                    while (!hasPhysicalNetwork()) {
+                        if (m.state.value != ConnectionState.RECONNECTING) return
+                        delay(1_000)
+                    }
                     delay(2_000) // let the new network settle
                 }
                 if (m.state.value != ConnectionState.RECONNECTING) return
-                cleanup()
+                cleanup(keepTunnel = true)
                 try {
                     startCore()
                     if (!healthCheck()) {
@@ -342,9 +352,12 @@ class NexusVpnService : VpnService() {
             .sortedBy { Ranking.score(results[it]) }
             .take(3)
         for (id in others) {
-            while (!hasPhysicalNetwork()) delay(1_000)
+            while (!hasPhysicalNetwork()) {
+                if (m.state.value != ConnectionState.RECONNECTING) return false
+                delay(1_000)
+            }
             if (m.state.value != ConnectionState.RECONNECTING) return false
-            cleanup()
+            cleanup(keepTunnel = true)
             repo.select(id)
             try {
                 startCore()
@@ -450,6 +463,8 @@ class NexusVpnService : VpnService() {
 
         val pfd = builder.establish()
             ?: throw IllegalStateException("The system refused to create the VPN interface (permission revoked?)")
+        // The new interface has already replaced the previous one, so closing the old descriptor leaks nothing.
+        runCatching { tunPfd?.close() }
         tunPfd = pfd
         return pfd.fd
     }

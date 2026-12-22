@@ -8,6 +8,8 @@ import app.nexusvpn.core.Logger
 import app.nexusvpn.core.Redactor
 import app.nexusvpn.data.DatabaseFactory
 import app.nexusvpn.data.db.NexusDatabase
+import app.nexusvpn.engine.ConnectionHistory
+import app.nexusvpn.engine.LabStore
 import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.SettingsStore
@@ -41,6 +43,8 @@ val appModule = module {
     single(createdAtStart = true) { ConnectionClock(get()) }
     single { ProfileRepository(get(), androidContext()) }
     single { ProbeStore(androidContext()) }
+    single { LabStore(androidContext()) }
+    single(createdAtStart = true) { ConnectionHistory(get(), androidContext()) }
     single { SettingsStore(androidContext()) }
     single { SubscriptionStore(androidContext()) }
     single { AutoConnector(get(), get(), get()) }
