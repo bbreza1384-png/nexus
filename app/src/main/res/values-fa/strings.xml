@@ -126,4 +126,10 @@
     <string name="sub_delete_cancel">انصراف</string>
     <string name="sub_deleted">اشتراک حذف شد. %1$d سرور پاک شد.</string>
     <string name="dash_no_traffic">تونل برقرار است، اما داده‌ای از این سرور عبور نمی‌کند. ممکن است سرور خاموش یا مسدود باشد. در تب «سرورها» سرور دیگری انتخاب کنید و «تست سرورها» را بزنید.</string>
+    <string name="dash_auto_title">خودکار</string>
+    <string name="dash_auto_sub">به سریع‌ترین سروری که واقعاً کار می‌کند وصل می‌شود</string>
+    <string name="dash_auto_testing">در حال پیدا کردن سریع‌ترین سرور…</string>
+    <string name="dash_auto_trying">بررسی %1$s (%2$d از %3$d)…</string>
+    <string name="dash_auto_failed">هیچ‌کدام از سرورها آزمون اتصال را پاس نکردند. اینترنت خود را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="servers_auto_sub">هر بار به سریع‌ترین سرور سالم وصل می‌شود. اگر خودتان سروری انتخاب کنید، این حالت خاموش می‌شود.</string>
 </resources>

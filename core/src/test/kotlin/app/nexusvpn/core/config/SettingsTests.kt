@@ -61,4 +61,20 @@ class SettingsInConfigTest {
         assertFalse(json.contains("include_package"))
         assertFalse(json.contains("exclude_package"))
     }
+
+    @Test
+    fun remoteDnsRunsOverTcpAndQuicIsRejected() {
+        val json = SingBoxConfigBuilder.build(outbound, AppSettings())
+        assertTrue(json.contains("\"type\":\"https\",\"tag\":\"dns-remote\""))
+        assertTrue(json.contains("\"network\":\"udp\",\"port\":[443],\"action\":\"reject\""))
+        val custom = SingBoxConfigBuilder.build(outbound, AppSettings(dnsPreset = "custom", customDns = "9.9.9.10"))
+        assertTrue(custom.contains("\"type\":\"tcp\",\"tag\":\"dns-remote\""))
+    }
+
+    @Test
+    fun autoFastestDefaultsToOnAndSurvivesRoundTrip() {
+        assertTrue(AppSettings().autoFastest)
+        assertTrue(AppSettings.fromJson("{}").autoFastest)
+        assertFalse(AppSettings.fromJson(AppSettings(autoFastest = false).toJson()).autoFastest)
+    }
 }

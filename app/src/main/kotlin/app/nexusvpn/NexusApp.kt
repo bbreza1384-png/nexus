@@ -13,6 +13,7 @@ import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.engine.SubscriptionRepository
 import app.nexusvpn.engine.SubscriptionStore
+import app.nexusvpn.engine.AutoConnector
 import app.nexusvpn.engine.ConnectionClock
 import app.nexusvpn.engine.EngineBridge
 import org.koin.android.ext.koin.androidContext
@@ -42,6 +43,7 @@ val appModule = module {
     single { ProbeStore(androidContext()) }
     single { SettingsStore(androidContext()) }
     single { SubscriptionStore(androidContext()) }
+    single { AutoConnector(get(), get(), get()) }
     single { SubscriptionRepository(get(), get()) }
 }
 

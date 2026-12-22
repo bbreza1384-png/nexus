@@ -7,6 +7,10 @@ object SingBoxConfigBuilder {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
         val dns = settings.dnsServer()
+        // Names are resolved through the proxy over TCP (DNS over HTTPS, or plain TCP for a custom server).
+        // Plain UDP DNS only works when the proxy server relays UDP, and many servers do not,
+        // which leaves only apps with fixed IP addresses (such as Telegram) working.
+        val remoteDnsType = if (settings.dnsPreset == "custom") "tcp" else "https"
 
         // The tunnel always carries IPv6 so that IPv6 traffic can never leak around it.
         // Turning IPv6 off only stops the resolver from handing out IPv6 addresses.
@@ -29,7 +33,7 @@ object SingBoxConfigBuilder {
             "log" to linkedMapOf<String, Any?>("level" to "info", "timestamp" to true),
             "dns" to linkedMapOf<String, Any?>(
                 "servers" to listOf(
-                    linkedMapOf<String, Any?>("type" to "udp", "tag" to "dns-remote", "server" to dns, "detour" to "proxy"),
+                    linkedMapOf<String, Any?>("type" to remoteDnsType, "tag" to "dns-remote", "server" to dns, "detour" to "proxy"),
                     linkedMapOf<String, Any?>("type" to "udp", "tag" to "dns-direct", "server" to dns),
                 ),
                 "final" to "dns-remote",
@@ -46,6 +50,9 @@ object SingBoxConfigBuilder {
                 "rules" to listOfNotNull(
                     linkedMapOf<String, Any?>("action" to "sniff"),
                     linkedMapOf<String, Any?>("protocol" to "dns", "action" to "hijack-dns"),
+                    // QUIC (HTTP/3) needs UDP. If the server cannot relay it, apps wait for a timeout before falling back to TCP.
+                    // Rejecting it makes them switch to TCP immediately.
+                    linkedMapOf<String, Any?>("network" to "udp", "port" to listOf(443), "action" to "reject"),
                     linkedMapOf<String, Any?>("ip_is_private" to true, "outbound" to "direct"),
                     AppSettings.domains(settings.blockDomains).takeIf { it.isNotEmpty() }
                         ?.let { linkedMapOf<String, Any?>("domain_suffix" to it, "action" to "reject") },

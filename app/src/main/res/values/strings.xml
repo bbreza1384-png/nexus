@@ -126,4 +126,10 @@
     <string name="sub_delete_cancel">Cancel</string>
     <string name="sub_deleted">Subscription deleted. %1$d servers removed.</string>
     <string name="dash_no_traffic">The tunnel is up, but no data is passing through this server. It may be offline or blocked. Pick another server in the Servers tab and run Test servers.</string>
+    <string name="dash_auto_title">Automatic</string>
+    <string name="dash_auto_sub">Connects to the fastest server that really works</string>
+    <string name="dash_auto_testing">Finding the fastest server…</string>
+    <string name="dash_auto_trying">Checking %1$s (%2$d of %3$d)…</string>
+    <string name="dash_auto_failed">None of the servers passed the connection check. Check your internet and try again.</string>
+    <string name="servers_auto_sub">Connect to the fastest working server every time. Choosing a server yourself turns this off.</string>
 </resources>

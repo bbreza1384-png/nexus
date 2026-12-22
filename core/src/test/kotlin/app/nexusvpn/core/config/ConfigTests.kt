@@ -61,7 +61,8 @@ class ProxyLinkParserTest {
         assertEquals("/ws", transport["path"])
         assertEquals(mapOf("Host" to "cdn.example"), transport["headers"])
         val tls = l.outbound["tls"] as Map<*, *>
-        assertEquals(listOf("h2", "http/1.1"), tls["alpn"])
+        // WebSocket only works over HTTP/1.1, so h2 is removed from the offered ALPN list.
+        assertEquals(listOf("http/1.1"), tls["alpn"])
     }
 
     @Test

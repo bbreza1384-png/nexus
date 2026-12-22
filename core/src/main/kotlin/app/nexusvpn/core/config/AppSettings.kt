@@ -11,6 +11,8 @@ data class AppSettings(
     val splitPackages: Set<String> = emptySet(),
     val directDomains: String = "",
     val blockDomains: String = "",
+    /** When on, Connect tests the servers, picks the fastest one that really carries traffic and connects to it. */
+    val autoFastest: Boolean = true,
 ) {
     fun dnsServer(): String = when (dnsPreset) {
         "google" -> "8.8.8.8"
@@ -28,6 +30,7 @@ data class AppSettings(
             "splitPackages" to splitPackages.sorted(),
             "directDomains" to directDomains,
             "blockDomains" to blockDomains,
+            "autoFastest" to autoFastest,
         )
     )
 
@@ -68,6 +71,7 @@ data class AppSettings(
                 splitPackages = packages,
                 directDomains = m["directDomains"] as? String ?: "",
                 blockDomains = m["blockDomains"] as? String ?: "",
+                autoFastest = m["autoFastest"] as? Boolean ?: true,
             )
         }
     }

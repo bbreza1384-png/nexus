@@ -60,11 +60,13 @@ import app.nexusvpn.design.OrbPhase
 import app.nexusvpn.design.PowerOrb
 import app.nexusvpn.design.SignalBars
 import app.nexusvpn.design.StatusPill
+import app.nexusvpn.engine.AutoConnector
 import app.nexusvpn.engine.ConnectionClock
 import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.IpCheck
 import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
+import app.nexusvpn.engine.SettingsStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -77,6 +79,10 @@ fun DashboardScreen() {
     val repo: ProfileRepository = koinInject()
     val probes: ProbeStore = koinInject()
     val clock: ConnectionClock = koinInject()
+    val auto: AutoConnector = koinInject()
+    val settingsStore: SettingsStore = koinInject()
+    val autoOn = remember { settingsStore.load().autoFastest }
+    val autoPhase by auto.phase.collectAsState()
     val state by bridge.machine.state.collectAsState()
     val error by bridge.lastError.collectAsState()
     val since by clock.connectedSince.collectAsState()
@@ -98,12 +104,12 @@ fun DashboardScreen() {
     }
 
     val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) bridge.start(context)
+        if (result.resultCode == Activity.RESULT_OK) launchConnection(context, autoOn, auto, bridge)
     }
 
     fun proceed() {
         val intent = VpnService.prepare(context)
-        if (intent != null) vpnLauncher.launch(intent) else bridge.start(context)
+        if (intent != null) vpnLauncher.launch(intent) else launchConnection(context, autoOn, auto, bridge)
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -143,8 +149,9 @@ fun DashboardScreen() {
     val running = state == ConnectionState.STARTING || state == ConnectionState.CONNECTING ||
         state == ConnectionState.CONNECTED || state == ConnectionState.RECONNECTING
     val busy = state == ConnectionState.STOPPING
+    val autoBusy = autoPhase is AutoConnector.Phase.Testing || autoPhase is AutoConnector.Phase.Trying
 
-    val phase = when (state) {
+    val phase = if (autoBusy) OrbPhase.WORKING else when (state) {
         ConnectionState.STOPPED -> OrbPhase.IDLE
         ConnectionState.CONNECTED -> OrbPhase.ONLINE
         ConnectionState.FAILED -> OrbPhase.ERROR
@@ -156,7 +163,7 @@ fun DashboardScreen() {
         OrbPhase.ONLINE -> p.success
         OrbPhase.ERROR -> p.danger
     }
-    val label = stringResource(stateLabel(state))
+    val label = stringResource(if (autoBusy && !running) R.string.state_connecting else stateLabel(state))
 
     Column(
         modifier = Modifier
@@ -184,15 +191,28 @@ fun DashboardScreen() {
         Spacer(Modifier.height(4.dp))
         PowerOrb(
             phase = phase,
-            enabled = !busy && (running || selected != null),
-            onClick = { if (running) bridge.stop(context) else onConnectClicked() },
-            description = stringResource(if (running) R.string.disconnect else R.string.connect),
+            enabled = !busy && (running || autoBusy || selected != null),
+            onClick = {
+                if (autoBusy) {
+                    auto.cancel()
+                    if (running) bridge.stop(context)
+                } else if (running) {
+                    bridge.stop(context)
+                } else {
+                    onConnectClicked()
+                }
+            },
+            description = stringResource(if (running || autoBusy) R.string.disconnect else R.string.connect),
         )
 
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, style = MaterialTheme.typography.headlineMedium)
+            val ap = autoPhase
             val hint = when {
+                ap is AutoConnector.Phase.Testing -> stringResource(R.string.dash_auto_testing)
+                ap is AutoConnector.Phase.Trying -> stringResource(R.string.dash_auto_trying, ap.name, ap.index, ap.total)
                 state == ConnectionState.CONNECTED -> stringResource(R.string.dash_online_for, formatDuration(elapsed))
+                ap is AutoConnector.Phase.AllFailed && !running -> stringResource(R.string.dash_auto_failed)
                 state == ConnectionState.FAILED -> stringResource(R.string.dash_hint_failed)
                 state == ConnectionState.STOPPING -> stringResource(R.string.state_stopping)
                 phase == OrbPhase.WORKING -> stringResource(R.string.dash_hint_working)
@@ -208,7 +228,7 @@ fun DashboardScreen() {
         }
 
         val e = error
-        if (state == ConnectionState.FAILED && e != null) {
+        if (state == ConnectionState.FAILED && e != null && !autoBusy) {
             NexusCard(Modifier.fillMaxWidth(), tint = p.danger) {
                 Text(
                     stringResource(R.string.last_error, e),
@@ -228,7 +248,18 @@ fun DashboardScreen() {
         NexusCard(Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.dash_selected), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
             Spacer(Modifier.height(12.dp))
-            if (selected != null) {
+            if (autoOn && !running && !autoBusy) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) { NexusIcon(NexusIcons.Bolt, tint = p.accentSoft, iconSize = 26.dp) }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.dash_auto_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.dash_auto_sub), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                    }
+                }
+            } else if (selected != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
                         Modifier.size(48.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.16f)),
@@ -302,4 +333,9 @@ fun stateLabel(s: ConnectionState): Int = when (s) {
     ConnectionState.RECONNECTING -> R.string.state_reconnecting
     ConnectionState.STOPPING -> R.string.state_stopping
     ConnectionState.FAILED -> R.string.state_failed
+}
+
+/** Starts a connection: automatic (fastest working server) or straight to the selected server. */
+private fun launchConnection(context: android.content.Context, auto: Boolean, connector: AutoConnector, bridge: EngineBridge) {
+    if (auto) connector.begin(context) else bridge.start(context)
 }

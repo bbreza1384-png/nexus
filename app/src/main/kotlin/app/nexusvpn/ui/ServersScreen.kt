@@ -53,6 +53,7 @@ import app.nexusvpn.design.nexusTextFieldColors
 import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
+import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.engine.SocketConnector
 import app.nexusvpn.engine.SubscriptionRepository
 import kotlinx.coroutines.Job
@@ -66,6 +67,7 @@ fun ServersScreen() {
     val store: ProbeStore = koinInject()
     val bridge: EngineBridge = koinInject()
     val subscriptions: SubscriptionRepository = koinInject()
+    val settingsStore: SettingsStore = koinInject()
     val context = LocalContext.current
     val vpnState by bridge.machine.state.collectAsState()
     val vpnBusy = vpnState != ConnectionState.STOPPED && vpnState != ConnectionState.FAILED
@@ -76,6 +78,7 @@ fun ServersScreen() {
     var report by remember { mutableStateOf<ProfileRepository.ImportReport?>(null) }
     val results = remember { mutableStateMapOf<Long, ProbeResult>().also { it.putAll(store.load()) } }
     var importing by remember { mutableStateOf(false) }
+    var autoOn by remember { mutableStateOf(settingsStore.load().autoFastest) }
     var testing by remember { mutableStateOf(false) }
     var testStartedAt by remember { mutableStateOf(0L) }
     var testJob by remember { mutableStateOf<Job?>(null) }
@@ -87,9 +90,14 @@ fun ServersScreen() {
         selected = repo.selectedId()
     }
 
+    fun setAuto(on: Boolean) {
+        autoOn = on
+        settingsStore.save(settingsStore.load().copy(autoFastest = on))
+    }
+
     fun startTest() {
         if (testing) return
-        val targets = servers.filter { it.protocol != "json" }.map { Target(it.id, it.host, it.port) }
+        val targets = servers.filter { it.protocol != "json" && it.protocol != "hysteria2" }.map { Target(it.id, it.host, it.port) }
         if (targets.isEmpty()) return
         testing = true
         testStartedAt = System.currentTimeMillis()
@@ -103,17 +111,9 @@ fun ServersScreen() {
         }
     }
 
-    fun selectFastest() {
-        val best = Ranking.fastest(servers.mapNotNull { results[it.id] })
-        if (best != null) {
-            repo.select(best.id)
-            reload()
-        }
-    }
-
     val shown = if (sortBySpeed) servers.sortedBy { Ranking.score(results[it.id]) } else servers
     val progress = if (testing) results.values.count { it.testedAt >= testStartedAt } else 0
-    val testable = servers.count { it.protocol != "json" }
+    val testable = servers.count { it.protocol != "json" && it.protocol != "hysteria2" }
 
     // Real measurements only: the fastest servers that currently have a successful result.
     val chart = servers
@@ -127,6 +127,18 @@ fun ServersScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { ScreenTitle(stringResource(R.string.nav_servers)) }
+        item {
+            NexusCard(Modifier.fillMaxWidth(), highlighted = autoOn, onClick = { setAuto(true) }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    NexusRadio(selected = autoOn)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(stringResource(R.string.dash_auto_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.servers_auto_sub), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                    }
+                    NexusIcon(NexusIcons.Bolt, tint = p.accentSoft, iconSize = 24.dp)
+                }
+            }
+        }
         item {
             NexusCard(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -208,19 +220,11 @@ fun ServersScreen() {
                     color = if (vpnBusy) p.warning else p.textSecondary,
                     modifier = Modifier.padding(top = 12.dp),
                 )
-                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NexusGhostButton(
-                        text = stringResource(if (sortBySpeed) R.string.sort_default else R.string.sort_speed),
-                        onClick = { sortBySpeed = !sortBySpeed },
-                        modifier = Modifier.weight(1f),
-                    )
-                    NexusGhostButton(
-                        text = stringResource(R.string.select_fastest),
-                        onClick = { selectFastest() },
-                        enabled = !testing && servers.any { Ranking.fastest(listOfNotNull(results[it.id])) != null },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                NexusGhostButton(
+                    text = stringResource(if (sortBySpeed) R.string.sort_default else R.string.sort_speed),
+                    onClick = { sortBySpeed = !sortBySpeed },
+                    modifier = Modifier.padding(top = 14.dp),
+                )
             }
         }
         if (chart.isNotEmpty()) {
@@ -272,14 +276,15 @@ fun ServersScreen() {
             val level = qualityLevel(probe)
             NexusCard(
                 Modifier.fillMaxWidth(),
-                highlighted = s.id == selected,
+                highlighted = !autoOn && s.id == selected,
                 onClick = {
+                    setAuto(false)
                     repo.select(s.id)
                     reload()
                 },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    NexusRadio(selected = s.id == selected)
+                    NexusRadio(selected = !autoOn && s.id == selected)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
