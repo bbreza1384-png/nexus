@@ -102,8 +102,44 @@ class ProxyLinkParserTest {
     }
 
     @Test
-    fun shadowsocksPluginIsReportedNotDropped() {
-        assertTrue(err("ss://YWVzLTEyOC1nY206cGFzc3dvcmQ@example.com:8388?plugin=obfs-local").contains("plugin"))
+    fun shadowsocksUnknownPluginIsReportedNotDropped() {
+        assertTrue(err("ss://YWVzLTEyOC1nY206cGFzc3dvcmQ@example.com:8388?plugin=kcptun").contains("plugin"))
+    }
+
+    @Test
+    fun shadowsocksObfsPluginIsKeptWithItsOptions() {
+        val l = ok("ss://YWVzLTEyOC1nY206cGFzc3dvcmQ@example.com:8388/?plugin=obfs-local%3Bobfs%3Dhttp%3Bobfs-host%3Dcdn.example#P")
+        assertEquals("obfs-local", l.outbound["plugin"])
+        assertEquals("obfs=http;obfs-host=cdn.example", l.outbound["plugin_opts"])
+        assertEquals("example.com", l.server)
+        assertEquals(8388, l.port)
+    }
+
+    @Test
+    fun shadowsocksPercentEncodedBase64Padding() {
+        val l = ok("ss://YWVzLTEyOC1nY206cGFzc3dvcmQ%3D@example.com:8388#Name")
+        assertEquals("aes-128-gcm", l.outbound["method"])
+        assertEquals("password", l.outbound["password"])
+    }
+
+    @Test
+    fun hysteria2WithObfs() {
+        val l = ok("hysteria2://secret@h.example.com:8443/?sni=h.example.com&obfs=salamander&obfs-password=pw&insecure=1#H")
+        assertEquals("hysteria2", l.protocol)
+        assertEquals(8443, l.port)
+        assertEquals("secret", l.outbound["password"])
+        val obfs = l.outbound["obfs"] as Map<*, *>
+        assertEquals("salamander", obfs["type"])
+        val tls = l.outbound["tls"] as Map<*, *>
+        assertEquals("h.example.com", tls["server_name"])
+        assertEquals(true, tls["insecure"])
+        assertTrue(l.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun hysteria2DefaultsToPort443() {
+        val l = ok("hy2://secret@h.example.com")
+        assertEquals(443, l.port)
     }
 
     @Test

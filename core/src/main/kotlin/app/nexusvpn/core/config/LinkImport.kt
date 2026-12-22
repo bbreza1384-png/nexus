@@ -24,18 +24,25 @@ object Fingerprint {
 object LinkImport {
     /** Accepts several links (one per line), or a pasted subscription body (base64 or plain list of links). */
     fun parseMany(text: String): List<ImportItem> {
-        val expanded = expand(text.trim())
-        val lines = expanded.lines()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .flatMap { l -> if (l.split("://").size > 2) l.split(Regex("\\s+")) else listOf(l) }
-            .filter { it.isNotEmpty() }
+        val lines = splitLines(text)
         return lines.map { line ->
             when (val r = ProxyLinkParser.parse(line)) {
                 is ParseResult.Ok -> ImportItem.Ok(r.link, Fingerprint.of(r.link))
                 is ParseResult.Error -> ImportItem.Failed(Redactor.redact(line).take(40), r.message)
             }
         }
+    }
+
+    /** Only the lines that look like share links. Used for subscriptions, which may carry header or status lines. */
+    fun linkLines(text: String): List<String> = splitLines(text).filter { it.contains("://") }
+
+    private fun splitLines(text: String): List<String> {
+        val expanded = expand(text.trim())
+        return expanded.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .flatMap { l -> if (l.split("://").size > 2) l.split(Regex("\\s+")) else listOf(l) }
+            .filter { it.isNotEmpty() }
     }
 
     private fun expand(t: String): String {

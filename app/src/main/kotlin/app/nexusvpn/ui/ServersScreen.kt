@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,7 @@ import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.SocketConnector
+import app.nexusvpn.engine.SubscriptionRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -63,6 +65,8 @@ fun ServersScreen() {
     val repo: ProfileRepository = koinInject()
     val store: ProbeStore = koinInject()
     val bridge: EngineBridge = koinInject()
+    val subscriptions: SubscriptionRepository = koinInject()
+    val context = LocalContext.current
     val vpnState by bridge.machine.state.collectAsState()
     val vpnBusy = vpnState != ConnectionState.STOPPED && vpnState != ConnectionState.FAILED
 
@@ -71,6 +75,7 @@ fun ServersScreen() {
     var input by remember { mutableStateOf("") }
     var report by remember { mutableStateOf<ProfileRepository.ImportReport?>(null) }
     val results = remember { mutableStateMapOf<Long, ProbeResult>().also { it.putAll(store.load()) } }
+    var importing by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testStartedAt by remember { mutableStateOf(0L) }
     var testJob by remember { mutableStateOf<Job?>(null) }
@@ -118,7 +123,7 @@ fun ServersScreen() {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarPadding.current),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { ScreenTitle(stringResource(R.string.nav_servers)) }
@@ -136,13 +141,34 @@ fun ServersScreen() {
                 )
                 Spacer(Modifier.height(14.dp))
                 NexusButton(
-                    text = stringResource(R.string.import_button),
+                    text = if (importing) stringResource(R.string.sub_fetching) else stringResource(R.string.import_button),
                     onClick = {
-                        report = repo.importText(input)
-                        input = ""
-                        reload()
+                        val text = input.trim()
+                        val isLink = (text.startsWith("https://", ignoreCase = true) || text.startsWith("http://", ignoreCase = true)) &&
+                            text.none { it.isWhitespace() }
+                        if (isLink) {
+                            // A web link is a subscription: download it and add every server it lists.
+                            importing = true
+                            scope.launch {
+                                val outcome = subscriptions.add(text, allowHttp = false)
+                                importing = false
+                                report = when (outcome) {
+                                    is SubscriptionRepository.Outcome.Done -> {
+                                        input = ""
+                                        ProfileRepository.ImportReport(outcome.added, outcome.duplicates, outcome.problems)
+                                    }
+                                    is SubscriptionRepository.Outcome.Failed ->
+                                        ProfileRepository.ImportReport(0, 0, listOf(failureMessage(context, outcome)))
+                                }
+                                reload()
+                            }
+                        } else {
+                            report = repo.importText(input)
+                            input = ""
+                            reload()
+                        }
                     },
-                    enabled = input.isNotBlank(),
+                    enabled = input.isNotBlank() && !importing,
                     icon = NexusIcons.Import,
                     modifier = Modifier.fillMaxWidth(),
                 )

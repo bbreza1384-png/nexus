@@ -97,4 +97,33 @@ class LinkImportTest {
         val items = LinkImport.parseMany(blob)
         assertEquals(2, items.filterIsInstance<ImportItem.Ok>().size)
     }
+
+    @Test
+    fun linkLinesSkipsHeaderAndStatusLines() {
+        val body = "STATUS=ok\n$a\ntrojan://pw@b.example.com:443\nREMARKS=test"
+        assertEquals(2, LinkImport.linkLines(body).size)
+    }
+}
+
+class SubscriptionInfoTest {
+    @Test
+    fun parsesUsageAndExpiry() {
+        val i = SubscriptionInfo.parse("upload=100; download=300; total=1000; expire=1893456000")!!
+        assertEquals(400L, i.used)
+        assertEquals(1000L, i.total)
+        assertEquals(1893456000L, i.expireEpochSeconds)
+    }
+
+    @Test
+    fun zeroExpireMeansNoExpiry() {
+        val i = SubscriptionInfo.parse("upload=1;download=2;total=0;expire=0")!!
+        assertEquals(null, i.total)
+        assertEquals(null, i.expireEpochSeconds)
+    }
+
+    @Test
+    fun emptyOrGarbageHeaderGivesNull() {
+        assertEquals(null, SubscriptionInfo.parse(null))
+        assertEquals(null, SubscriptionInfo.parse("hello"))
+    }
 }

@@ -86,7 +86,7 @@ fun SettingsScreen() {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarPadding.current),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { ScreenTitle(stringResource(R.string.nav_settings), subtitle = stringResource(R.string.settings_apply_note)) }

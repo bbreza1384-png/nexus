@@ -37,7 +37,7 @@
     <string name="notif_stopping">در حال توقف…</string>
     <string name="notif_stop">قطع اتصال</string>
 
-    <string name="import_hint">لینک‌ها (vless:// و vmess:// و trojan:// و ss:// و socks://) را هرکدام در یک خط، یا یک کانفیگ JSON بچسبانید</string>
+    <string name="import_hint">لینک‌ها، لینک اشتراک یا JSON را بچسبانید</string>
     <string name="import_button">وارد کردن</string>
     <string name="import_result">اضافه شد %1$d · تکراری %2$d · ناموفق %3$d</string>
     <string name="servers_empty">هنوز سروری نیست. لینک را بالا بچسبانید و «وارد کردن» را بزنید.</string>
@@ -101,4 +101,23 @@
     <string name="diag_fail">ناموفق</string>
     <string name="diag_active">فعال</string>
     <string name="diag_inactive">غیرفعال</string>
+    <string name="sub_add_title">افزودن اشتراک</string>
+    <string name="sub_add_hint">لینک اشتراک (https://…)</string>
+    <string name="sub_add_button">افزودن اشتراک</string>
+    <string name="sub_fetching">در حال دریافت سرورها…</string>
+    <string name="sub_http_warning">این لینک رمزگذاری نشده است و هر کسی در مسیر شبکه می‌تواند آن را بخواند یا تغییر دهد.</string>
+    <string name="sub_http_confirm">خطر را می‌پذیرم</string>
+    <string name="sub_http_blocked">لینک‌های http فقط از تب «اشتراک‌ها» قابل افزودن هستند.</string>
+    <string name="sub_result">اضافه شد: %1$d · تکراری: %2$d · ردشده: %3$d</string>
+    <string name="sub_servers">%1$d سرور</string>
+    <string name="sub_updated">به‌روزرسانی: %1$s</string>
+    <string name="sub_update">به‌روزرسانی</string>
+    <string name="sub_usage">%1$s از %2$s مصرف شده</string>
+    <string name="sub_expires_days">%1$d روز تا انقضا</string>
+    <string name="sub_expired">منقضی شده</string>
+    <string name="sub_empty">هنوز اشتراکی اضافه نشده. لینک ارائه‌دهنده را بالا بچسبانید تا همه‌ی سرورهایش یک‌جا اضافه شود.</string>
+    <string name="sub_error">آخرین به‌روزرسانی ناموفق بود: %1$s</string>
+    <string name="sub_err_url">لینکی وارد کنید که با https:// شروع شود</string>
+    <string name="sub_err_network">دریافت اشتراک ناموفق بود: %1$s</string>
+    <string name="sub_err_empty">هیچ سرور پشتیبانی‌شده‌ای در این اشتراک پیدا نشد.</string>
 </resources>

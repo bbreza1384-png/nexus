@@ -24,6 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -46,6 +50,8 @@ import app.nexusvpn.design.NexusCard
 import app.nexusvpn.design.NexusIcon
 import app.nexusvpn.design.NexusIcons
 import app.nexusvpn.design.ScreenTitle
+import app.nexusvpn.engine.SubscriptionRepository
+import org.koin.compose.koinInject
 
 private enum class Dest(val route: String, @StringRes val label: Int, val icon: String) {
     Dashboard("dashboard", R.string.nav_dashboard, NexusIcons.Shield),
@@ -54,8 +60,18 @@ private enum class Dest(val route: String, @StringRes val label: Int, val icon: 
     Settings("settings", R.string.nav_settings, NexusIcons.Sliders),
 }
 
+/** Height of the floating bottom bar. Screens add it to their bottom padding so content can scroll underneath it. */
+internal val LocalBottomBarPadding = compositionLocalOf { 0.dp }
+
+private const val SUBSCRIPTION_MAX_AGE_MS = 12L * 60L * 60L * 1000L
+
 @Composable
 fun NexusRoot() {
+    val subscriptions: SubscriptionRepository = koinInject()
+    LaunchedEffect(Unit) {
+        // Quietly refresh subscriptions that are older than 12 hours. Failures are stored on the subscription.
+        runCatching { subscriptions.refreshStale(SUBSCRIPTION_MAX_AGE_MS) }
+    }
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
     val p = Nexus.palette
@@ -72,10 +88,11 @@ fun NexusRoot() {
                 }
             },
         ) { padding ->
+            CompositionLocalProvider(LocalBottomBarPadding provides padding.calculateBottomPadding()) {
             NavHost(
                 navController = nav,
                 startDestination = Dest.Dashboard.route,
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(top = padding.calculateTopPadding()),
                 enterTransition = { fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 24 } },
                 exitTransition = { fadeOut(tween(140)) },
                 popEnterTransition = { fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 24 } },
@@ -85,6 +102,7 @@ fun NexusRoot() {
                 composable(Dest.Servers.route) { ServersScreen() }
                 composable(Dest.Subscriptions.route) { SubscriptionsScreen() }
                 composable(Dest.Settings.route) { SettingsScreen() }
+            }
             }
         }
     }
@@ -97,8 +115,13 @@ private fun NexusNavBar(currentRoute: String?, onSelect: (Dest) -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(p.bgBottom.copy(alpha = 0f), p.bgBottom.copy(alpha = 0.92f), p.bgBottom.copy(alpha = 0.92f)),
+                ),
+            )
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 10.dp),
     ) {
         Row(
             Modifier
@@ -138,27 +161,5 @@ private fun NavItem(dest: Dest, selected: Boolean, onClick: () -> Unit, modifier
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun SubscriptionsScreen() {
-    val p = Nexus.palette
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ScreenTitle(stringResource(R.string.nav_subscriptions))
-        NexusCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(
-                    Modifier.size(72.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) { NexusIcon(NexusIcons.Layers, tint = p.accentSoft, iconSize = 34.dp) }
-                Text(
-                    stringResource(R.string.subscriptions_pending),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = p.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
     }
 }

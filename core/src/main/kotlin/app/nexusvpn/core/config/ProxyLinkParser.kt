@@ -31,8 +31,9 @@ object ProxyLinkParser {
             lower.startsWith("ss://") -> ParseResult.Ok(parseShadowsocks(t))
             lower.startsWith("vmess://") -> ParseResult.Ok(parseVmess(t))
             lower.startsWith("socks://") || lower.startsWith("socks5://") -> ParseResult.Ok(parseSocks(t))
+            lower.startsWith("hysteria2://") || lower.startsWith("hy2://") -> ParseResult.Ok(parseHysteria2(t))
             else -> ParseResult.Error(
-                "Unrecognised input. Paste vless://, vmess://, trojan://, ss:// or socks:// links, or a full sing-box JSON config."
+                "Unrecognised input. Paste vless://, vmess://, trojan://, ss://, hysteria2:// or socks:// links, or a full sing-box JSON config."
             )
         }
     }
@@ -87,12 +88,22 @@ object ProxyLinkParser {
             name = LinkUrlParser.percentDecode(rest.substring(hash + 1))
             rest = rest.substring(0, hash)
         }
+        var plugin: String? = null
+        var pluginOpts: String? = null
         val qm = rest.indexOf('?')
         if (qm >= 0) {
             val query = rest.substring(qm + 1)
             rest = rest.substring(0, qm)
-            require(query.split('&').none { it.startsWith("plugin=") }) {
-                "Shadowsocks plugins are not supported yet"
+            val raw = query.split('&').firstOrNull { it.startsWith("plugin=") }
+            if (raw != null) {
+                val value = LinkUrlParser.percentDecode(raw.removePrefix("plugin="))
+                val pluginName = value.substringBefore(';').trim()
+                pluginOpts = value.substringAfter(';', "").takeIf { it.isNotEmpty() }
+                plugin = when (pluginName) {
+                    "obfs-local", "simple-obfs" -> "obfs-local"
+                    "v2ray-plugin" -> "v2ray-plugin"
+                    else -> throw IllegalArgumentException("Shadowsocks plugin \"$pluginName\" is not supported yet")
+                }
             }
         }
         rest = rest.trimEnd('/')
@@ -100,16 +111,16 @@ object ProxyLinkParser {
         val hostPort: String
         val at = rest.lastIndexOf('@')
         if (at >= 0) {
-            val ui = rest.substring(0, at)
+            val ui = LinkUrlParser.percentDecode(rest.substring(0, at))
             hostPort = rest.substring(at + 1)
-            val decoded = LinkUrlParser.percentDecode(ui)
-            creds = if (decoded.contains(':')) {
-                decoded
+            creds = if (ui.contains(':')) {
+                ui
             } else {
                 Base64Lite.decodeToString(ui) ?: throw IllegalArgumentException("The Shadowsocks link has invalid credentials")
             }
         } else {
-            val all = Base64Lite.decodeToString(rest) ?: throw IllegalArgumentException("The Shadowsocks link is malformed")
+            val all = Base64Lite.decodeToString(LinkUrlParser.percentDecode(rest))
+                ?: throw IllegalArgumentException("The Shadowsocks link is malformed")
             val at2 = all.lastIndexOf('@')
             require(at2 > 0) { "The Shadowsocks link is malformed" }
             creds = all.substring(0, at2)
@@ -119,7 +130,7 @@ object ProxyLinkParser {
         require(colon > 0) { "The Shadowsocks link has no cipher or password" }
         val method = creds.substring(0, colon)
         val password = creds.substring(colon + 1)
-        val hp = LinkUrlParser.splitHostPort(hostPort) ?: throw IllegalArgumentException("The Shadowsocks link has an invalid server address")
+        val hp = LinkUrlParser.splitHostPort(hostPort.trimEnd('/')) ?: throw IllegalArgumentException("The Shadowsocks link has an invalid server address")
         val port = checkedPort(hp.second, "Shadowsocks")
         val out = linkedMapOf<String, Any?>(
             "type" to "shadowsocks",
@@ -129,7 +140,45 @@ object ProxyLinkParser {
             "method" to method,
             "password" to password,
         )
+        if (plugin != null) {
+            out["plugin"] = plugin
+            if (pluginOpts != null) out["plugin_opts"] = pluginOpts
+        }
         return ParsedLink("shadowsocks", hp.first, port, name, out, emptyList())
+    }
+
+    private fun parseHysteria2(t: String): ParsedLink {
+        val u = LinkUrlParser.parse(t) ?: throw IllegalArgumentException("The Hysteria2 link is malformed")
+        val password = LinkUrlParser.percentDecode(u.userInfo ?: "")
+        require(password.isNotEmpty()) { "The Hysteria2 link has no password" }
+        val port = checkedPort(u.port ?: 443, "Hysteria2")
+        val q = u.query
+        val warnings = mutableListOf<String>()
+        val tls = linkedMapOf<String, Any?>("enabled" to true)
+        q["sni"]?.takeIf { it.isNotEmpty() }?.let { tls["server_name"] = it }
+        val alpn = q["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        if (!alpn.isNullOrEmpty()) tls["alpn"] = alpn
+        if (q["insecure"] == "1" || q["insecure"] == "true") {
+            tls["insecure"] = true
+            warnings += "This link disables certificate verification (insecure)"
+        }
+        if (!q["pinSHA256"].isNullOrEmpty()) warnings += "Certificate pinning (pinSHA256) is not supported and was ignored"
+        val out = linkedMapOf<String, Any?>(
+            "type" to "hysteria2",
+            "tag" to "proxy",
+            "server" to u.host,
+            "server_port" to port,
+            "password" to password,
+            "tls" to tls,
+        )
+        val obfs = q["obfs"]
+        if (!obfs.isNullOrEmpty() && obfs != "none") {
+            require(obfs == "salamander") { "Hysteria2 obfuscation \"$obfs\" is not supported yet" }
+            val obfsPassword = q["obfs-password"].orEmpty()
+            require(obfsPassword.isNotEmpty()) { "The Hysteria2 link has no obfuscation password" }
+            out["obfs"] = linkedMapOf<String, Any?>("type" to "salamander", "password" to obfsPassword)
+        }
+        return ParsedLink("hysteria2", u.host, port, u.fragment, out, warnings)
     }
 
     private fun parseVmess(t: String): ParsedLink {

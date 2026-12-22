@@ -37,7 +37,7 @@
     <string name="notif_stopping">Stopping…</string>
     <string name="notif_stop">Disconnect</string>
 
-    <string name="import_hint">Paste links (vless://, vmess://, trojan://, ss://, socks://), one per line, or a sing-box JSON config</string>
+    <string name="import_hint">Paste links, a subscription URL or JSON</string>
     <string name="import_button">Import</string>
     <string name="import_result">Added %1$d · duplicates %2$d · failed %3$d</string>
     <string name="servers_empty">No servers yet. Paste a link above and tap Import.</string>
@@ -101,4 +101,23 @@
     <string name="diag_fail">Failed</string>
     <string name="diag_active">Active</string>
     <string name="diag_inactive">Inactive</string>
+    <string name="sub_add_title">Add a subscription</string>
+    <string name="sub_add_hint">Subscription link (https://…)</string>
+    <string name="sub_add_button">Add subscription</string>
+    <string name="sub_fetching">Fetching servers…</string>
+    <string name="sub_http_warning">This link is not encrypted. Anyone on the network could read or change it.</string>
+    <string name="sub_http_confirm">I understand the risk</string>
+    <string name="sub_http_blocked">Plain http links can only be added from the Subscriptions tab.</string>
+    <string name="sub_result">Added %1$d servers · duplicates %2$d · skipped %3$d</string>
+    <string name="sub_servers">%1$d servers</string>
+    <string name="sub_updated">Updated %1$s</string>
+    <string name="sub_update">Update</string>
+    <string name="sub_usage">%1$s of %2$s used</string>
+    <string name="sub_expires_days">Expires in %1$d days</string>
+    <string name="sub_expired">Expired</string>
+    <string name="sub_empty">No subscriptions yet. Paste your provider link above to add all its servers at once.</string>
+    <string name="sub_error">Last update failed: %1$s</string>
+    <string name="sub_err_url">Enter a link that starts with https://</string>
+    <string name="sub_err_network">Could not download the subscription: %1$s</string>
+    <string name="sub_err_empty">No supported servers were found in this subscription.</string>
 </resources>

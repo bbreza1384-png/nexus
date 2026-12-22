@@ -1,0 +1,101 @@
+package app.nexusvpn.engine
+
+import app.nexusvpn.core.config.LinkImport
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.MalformedURLException
+import java.net.URL
+
+/** Adds and refreshes subscriptions. Servers go through the same [ProfileRepository] importer as pasted links. */
+class SubscriptionRepository(
+    private val store: SubscriptionStore,
+    private val profiles: ProfileRepository,
+) {
+    enum class Reason { BAD_URL, HTTP_NOT_ALLOWED, NETWORK, EMPTY }
+
+    sealed interface Outcome {
+        data class Done(val added: Int, val duplicates: Int, val skipped: Int, val problems: List<String>) : Outcome
+        data class Failed(val reason: Reason, val detail: String? = null) : Outcome
+    }
+
+    fun list(): List<SubscriptionStore.Sub> = store.list()
+
+    fun delete(id: Long) = store.delete(id)
+
+    suspend fun add(rawUrl: String, allowHttp: Boolean): Outcome {
+        val url = rawUrl.trim()
+        val parsed = try {
+            URL(url)
+        } catch (e: MalformedURLException) {
+            return Outcome.Failed(Reason.BAD_URL)
+        }
+        if (parsed.protocol != "https" && parsed.protocol != "http") return Outcome.Failed(Reason.BAD_URL)
+        if (parsed.host.isNullOrEmpty()) return Outcome.Failed(Reason.BAD_URL)
+        if (parsed.protocol == "http" && !allowHttp) return Outcome.Failed(Reason.HTTP_NOT_ALLOWED)
+        val existing = store.list().firstOrNull { it.url == url }
+        val sub = existing ?: SubscriptionStore.Sub(
+            id = System.currentTimeMillis(),
+            url = url,
+            title = parsed.host,
+            allowHttp = parsed.protocol == "http",
+            updatedAt = 0L,
+            count = 0,
+            upload = null,
+            download = null,
+            total = null,
+            expireEpochSeconds = null,
+            lastError = null,
+        )
+        return refreshSub(sub, isNew = existing == null)
+    }
+
+    suspend fun refresh(id: Long): Outcome {
+        val sub = store.list().firstOrNull { it.id == id } ?: return Outcome.Failed(Reason.BAD_URL)
+        return refreshSub(sub, isNew = false)
+    }
+
+    /** Silent refresh of subscriptions that have not been updated for [maxAgeMs]. Failures are stored on the subscription. */
+    suspend fun refreshStale(maxAgeMs: Long) {
+        val now = System.currentTimeMillis()
+        for (s in store.list()) {
+            if (now - s.updatedAt > maxAgeMs) refreshSub(s, isNew = false)
+        }
+    }
+
+    private suspend fun refreshSub(sub: SubscriptionStore.Sub, isNew: Boolean): Outcome {
+        val fetched = try {
+            SubscriptionFetcher.fetch(sub.url, sub.allowHttp)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val message = e.message ?: e.javaClass.simpleName
+            if (!isNew) store.upsert(sub.copy(lastError = message))
+            return Outcome.Failed(Reason.NETWORK, message)
+        }
+        val body = fetched.body.trim()
+        val importable = if (body.startsWith("{")) body else LinkImport.linkLines(body).joinToString("\n")
+        if (importable.isBlank()) {
+            if (!isNew) store.upsert(sub.copy(lastError = "No supported servers"))
+            return Outcome.Failed(Reason.EMPTY)
+        }
+        val report = withContext(Dispatchers.IO) { profiles.importText(importable) }
+        val total = report.added + report.duplicates
+        if (total == 0 && isNew) {
+            return Outcome.Failed(Reason.EMPTY, report.failed.firstOrNull())
+        }
+        store.upsert(
+            sub.copy(
+                title = fetched.title ?: sub.title,
+                updatedAt = System.currentTimeMillis(),
+                count = total,
+                upload = fetched.info?.upload,
+                download = fetched.info?.download,
+                total = fetched.info?.total,
+                expireEpochSeconds = fetched.info?.expireEpochSeconds,
+                lastError = null,
+            ),
+        )
+        return Outcome.Done(report.added, report.duplicates, report.failed.size, report.failed.take(3))
+    }
+}

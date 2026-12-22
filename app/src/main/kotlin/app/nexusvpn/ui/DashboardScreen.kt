@@ -229,13 +229,8 @@ fun DashboardScreen() {
                     ) { NexusIcon(NexusIcons.Globe, tint = p.accentSoft, iconSize = 26.dp) }
                     Column(Modifier.weight(1f)) {
                         Text(selected.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            selected.protocol.uppercase() + " · " + selected.host + ":" + selected.port,
-                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                            color = p.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row { StatusPill(selected.protocol.uppercase(), p.accentSoft) }
                     }
                     val ms = probe?.medianMs
                     if (ms != null) {
@@ -287,7 +282,7 @@ fun DashboardScreen() {
                 icon = NexusIcons.Pulse,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp + LocalBottomBarPadding.current))
     }
 }
 
