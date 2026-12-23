@@ -90,4 +90,12 @@ class AuditTests {
         val failed = LinkImport.parseMany(LinkImport.subscriptionLines(body).joinToString("\n")).single()
         assertEquals("UK 1", (failed as ImportItem.Failed).label)
     }
+
+    @Test
+    fun webSocketWithH2OnlyAlpnOffersHttp1() {
+        val l = ok("vless://$id@a.com:2082?security=tls&type=ws&alpn=h2&fp=chrome&sni=a.com")
+        val json = SingBoxConfigBuilder.build(l.outbound)
+        assertFalse("utls" in json)
+        assertTrue("\"alpn\":[\"http/1.1\"]" in json)
+    }
 }

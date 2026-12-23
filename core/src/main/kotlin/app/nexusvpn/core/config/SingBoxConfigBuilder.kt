@@ -7,6 +7,7 @@ object SingBoxConfigBuilder {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
         (proxy["transport"] as? Map<*, *>)?.let { proxy["transport"] = earlyData(it) }
+        http1Tls(proxy)?.let { proxy["tls"] = it }
         val dns = settings.dnsServer()
         // Names are resolved through the proxy over TCP (DNS over HTTPS, or plain TCP for a custom server).
         // Plain UDP DNS only works when the proxy server relays UDP, and many servers do not,
@@ -66,6 +67,21 @@ object SingBoxConfigBuilder {
             ),
         )
         return MiniJson.write(config)
+    }
+
+    /**
+     * WebSocket and HTTP upgrade need HTTP/1.1. A browser fingerprint (uTLS) offers h2 by itself, the server
+     * picks it and no data flows. So when the link names no usable ALPN, plain TLS offering http/1.1 is used.
+     */
+    private fun http1Tls(outbound: Map<String, Any?>): Map<Any?, Any?>? {
+        val type = (outbound["transport"] as? Map<*, *>)?.get("type")
+        if (type != "ws" && type != "httpupgrade") return null
+        val tls = outbound["tls"] as? Map<*, *> ?: return null
+        if (tls["reality"] != null || tls["utls"] == null || tls["alpn"] != null) return null
+        val out = LinkedHashMap<Any?, Any?>(tls)
+        out.remove("utls")
+        out["alpn"] = listOf("http/1.1")
+        return out
     }
 
     /**
