@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 @Composable
-fun ServersScreen() {
+fun ServersScreen(onCompare: () -> Unit) {
     val p = Nexus.palette
     val repo: ProfileRepository = koinInject()
     val store: ProbeStore = koinInject()
@@ -290,6 +290,12 @@ fun ServersScreen() {
                     text = stringResource(if (sortBySpeed) R.string.sort_default else R.string.sort_speed),
                     onClick = { sortBySpeed = !sortBySpeed },
                     modifier = Modifier.padding(top = 14.dp),
+                )
+                NexusGhostButton(
+                    text = stringResource(R.string.compare_title),
+                    onClick = onCompare,
+                    enabled = servers.size > 1,
+                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
         }

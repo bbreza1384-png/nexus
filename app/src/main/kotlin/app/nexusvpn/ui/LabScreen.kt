@@ -4,7 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.text.format.Formatter
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import app.nexusvpn.core.bench.GaugeScale
+import app.nexusvpn.design.SpeedGauge
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +72,7 @@ fun LabScreen() {
     var results by remember { mutableStateOf(store.load()) }
     var step by remember { mutableStateOf<SpeedTester.Step?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var live by remember { mutableStateOf(0.0) }
     var traffic by remember { mutableStateOf(history.sessionTraffic()) }
 
     LaunchedEffect(state) {
@@ -88,8 +97,24 @@ fun LabScreen() {
                     color = p.textSecondary,
                     modifier = Modifier.padding(top = 10.dp),
                 )
-                Spacer(Modifier.height(14.dp))
                 val running = step
+                val last = results.firstOrNull()
+                val shown = if (running == null) last?.downMbps ?: 0.0 else live
+                SpeedGauge(
+                    fraction = GaugeScale.fraction(shown),
+                    labels = GaugeScale.marks.map { it.toString() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+                Text(
+                    speed(shown.takeIf { it > 0.0 }),
+                    style = MaterialTheme.typography.headlineMedium.copy(textDirection = TextDirection.Ltr),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SpeedTile(R.string.lab_download, speed(last?.downMbps), Modifier.weight(1f))
+                    SpeedTile(R.string.lab_upload, speed(last?.upMbps), Modifier.weight(1f))
+                }
                 NexusButton(
                     text = if (running == null) stringResource(R.string.lab_start) else stringResource(stepLabel(running)),
                     onClick = {
@@ -100,7 +125,7 @@ fun LabScreen() {
                             val before = bridge.machine.state.value
                             job = scope.launch {
                                 try {
-                                    val r = SpeedTester.run { step = it }
+                                    val r = SpeedTester.run({ step = it }, { live = it })
                                     // A path change during the test would mix two networks, so such a result is dropped.
                                     if (bridge.machine.state.value == before) {
                                         results = store.add(
@@ -113,6 +138,7 @@ fun LabScreen() {
                                     }
                                 } finally {
                                     step = null
+                                    live = 0.0
                                 }
                             }
                         }
@@ -122,8 +148,6 @@ fun LabScreen() {
                 )
                 results.firstOrNull()?.let { r ->
                     Spacer(Modifier.height(14.dp))
-                    Metric(R.string.lab_download, speed(r.downMbps))
-                    Metric(R.string.lab_upload, speed(r.upMbps))
                     Metric(R.string.lab_ping, millis(r.pingMs))
                     Metric(R.string.lab_jitter, millis(r.jitterMs))
                     Metric(R.string.lab_loss, "${r.lossPercent}%")
@@ -173,6 +197,18 @@ fun LabScreen() {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SpeedTile(label: Int, value: String, modifier: Modifier) {
+    val p = Nexus.palette
+    Column(
+        modifier.clip(MaterialTheme.shapes.medium).background(p.glassStrong).padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr))
     }
 }
 

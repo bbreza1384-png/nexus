@@ -11,8 +11,8 @@ android {
         applicationId = "app.nexusvpn.client"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.1"
         // libbox is built for arm64 only (see .github/workflows/libbox3.yml)
         ndk { abiFilters += listOf("arm64-v8a") }
     }

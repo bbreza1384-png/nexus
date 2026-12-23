@@ -8,6 +8,7 @@ import app.nexusvpn.core.config.JsonReader
 import app.nexusvpn.core.config.LinkImport
 import app.nexusvpn.core.config.MiniJson
 import app.nexusvpn.core.config.Resolution
+import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.ShareLink
 import app.nexusvpn.core.config.SingBoxConfigBuilder
 import app.nexusvpn.data.db.NexusDatabase
@@ -56,6 +57,28 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         if (row.protocol == "json") return plain
         val outbound = runCatching { JsonReader.parse(plain) }.getOrNull() as? Map<*, *> ?: return null
         return ShareLink.of(row.name, outbound)
+    }
+
+    data class SecuritySummary(val total: Int, val noCertificateCheck: List<String>, val unencrypted: List<String>, val unchecked: Int)
+
+    fun securitySummary(): SecuritySummary {
+        val rows = db.nexusQueries.selectAllProfiles().executeAsList()
+        val insecure = mutableListOf<String>()
+        val plain = mutableListOf<String>()
+        var unchecked = 0
+        for (row in rows) {
+            val outbound = if (row.protocol == "json") null else runCatching {
+                JsonReader.parse(SecretBox.decrypt(row.configEncrypted)) as? Map<*, *>
+            }.getOrNull()
+            if (outbound == null) {
+                unchecked++
+                continue
+            }
+            val issues = SecurityCheck.issues(outbound)
+            if (SecurityCheck.Issue.NO_CERTIFICATE_CHECK in issues) insecure += row.name
+            if (SecurityCheck.Issue.UNENCRYPTED in issues) plain += row.name
+        }
+        return SecuritySummary(rows.size, insecure, plain, unchecked)
     }
 
     fun delete(id: Long) {

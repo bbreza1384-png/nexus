@@ -494,7 +494,7 @@ class NexusVpnService : VpnService() {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_stat_nexus)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setOngoing(true)
