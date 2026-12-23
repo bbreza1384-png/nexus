@@ -26,6 +26,8 @@ class SubscriptionStore(context: Context) {
         val keys: Set<String> = emptySet(),
         /** Refresh interval the provider asks for, or null. */
         val intervalHours: Int? = null,
+        /** Messages the provider puts in the server list. */
+        val notices: List<String> = emptyList(),
     ) {
         val used: Long? get() = if (upload == null && download == null) null else (upload ?: 0L) + (download ?: 0L)
     }
@@ -53,6 +55,7 @@ class SubscriptionStore(context: Context) {
                     lastError = m["error"] as? String,
                     keys = (m["keys"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet(),
                     intervalHours = (m["interval"] as? Long)?.toInt(),
+                    notices = (m["notices"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
                 )
             }
         } catch (e: Exception) {
@@ -91,6 +94,7 @@ class SubscriptionStore(context: Context) {
                 "error" to it.lastError,
                 "keys" to it.keys.toList(),
                 "interval" to it.intervalHours,
+                "notices" to it.notices,
             )
         }
         file.writeBytes(SecretBox.encrypt(MiniJson.write(rows)))

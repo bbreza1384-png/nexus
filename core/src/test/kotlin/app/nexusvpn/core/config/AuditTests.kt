@@ -82,4 +82,12 @@ class AuditTests {
         assertEquals(3, ProbeTargets.urls("ir").size)
         assertFalse(ProbeTargets.urls("gstatic.com").any { "gstatic" in it })
     }
+
+    @Test
+    fun providerNoticesAreKeptAndFailuresAreNamed() {
+        val body = "vless://$id@127.0.0.1:1?security=none#Used%205GB\nvless://$id@a.com:443?type=xhttp#UK%201"
+        assertEquals(listOf("Used 5GB"), LinkImport.subscriptionNotices(body))
+        val failed = LinkImport.parseMany(LinkImport.subscriptionLines(body).joinToString("\n")).single()
+        assertEquals("UK 1", (failed as ImportItem.Failed).label)
+    }
 }

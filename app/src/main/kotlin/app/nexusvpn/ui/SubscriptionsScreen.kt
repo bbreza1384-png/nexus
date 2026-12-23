@@ -263,6 +263,14 @@ private fun SubscriptionCard(sub: SubscriptionStore.Sub, busy: Boolean, onUpdate
             style = MaterialTheme.typography.bodySmall,
             color = p.textSecondary,
         )
+        sub.notices.forEach {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = p.textSecondary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         val total = sub.total
         val used = sub.used
         if (total != null && used != null) {

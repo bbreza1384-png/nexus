@@ -119,6 +119,7 @@ class SubscriptionRepository(
             sub.copy(
                 title = fetched.title ?: meta["profile-title"]?.takeIf { it.isNotEmpty() }?.take(60) ?: sub.title,
                 keys = keys,
+                notices = LinkImport.subscriptionNotices(body).take(10),
                 intervalHours = (fetched.intervalHours ?: meta["profile-update-interval"]?.toIntOrNull())?.takeIf { it in 1..720 },
                 updatedAt = System.currentTimeMillis(),
                 count = total,

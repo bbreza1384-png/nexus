@@ -28,7 +28,7 @@ object LinkImport {
         return lines.map { line ->
             when (val r = ProxyLinkParser.parse(line)) {
                 is ParseResult.Ok -> ImportItem.Ok(r.link, Fingerprint.of(r.link))
-                is ParseResult.Error -> ImportItem.Failed(Redactor.redact(line).take(40), r.message)
+                is ParseResult.Error -> ImportItem.Failed(nameOf(line) ?: Redactor.redact(line).take(40), r.message)
             }
         }
     }
@@ -43,6 +43,18 @@ object LinkImport {
     fun subscriptionLines(text: String): List<String> = linkLines(text).filterNot { line ->
         val r = ProxyLinkParser.parse(line)
         r is ParseResult.Ok && isPlaceholderHost(r.link.server)
+    }
+
+    /** The messages those decoy entries carry (remaining traffic, expiry and the like), to show to the user. */
+    fun subscriptionNotices(text: String): List<String> = linkLines(text).mapNotNull { line ->
+        val r = ProxyLinkParser.parse(line)
+        if (r is ParseResult.Ok && isPlaceholderHost(r.link.server)) r.link.name?.trim()?.takeIf { it.isNotEmpty() } else null
+    }.distinct()
+
+    /** The name after "#", so a skipped server can be recognised. It holds no credentials. */
+    private fun nameOf(line: String): String? {
+        val raw = line.substringAfter('#', "")
+        return Redactor.redact(LinkUrlParser.percentDecode(raw)).trim().take(40).takeIf { it.isNotEmpty() }
     }
 
     private fun isPlaceholderHost(host: String): Boolean {
