@@ -47,6 +47,9 @@ object SpeedTester {
         Report(SpeedMath.latency(samples), dns, down, up)
     }
 
+    /** Time of one small request on the current path, or null. The connection is reused between calls. */
+    suspend fun ping(): Long? = withContext(Dispatchers.IO) { request() }
+
     data class Quick(val delayMs: Long?, val downMbps: Double?)
 
     /** Short test used when checking many servers one after another: delay and a 1 MB download. */
