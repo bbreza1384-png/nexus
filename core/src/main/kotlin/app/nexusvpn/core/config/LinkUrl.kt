@@ -30,7 +30,8 @@ internal object LinkUrlParser {
             queryString = rest.substring(qm + 1)
             rest = rest.substring(0, qm)
         }
-        val slash = rest.indexOf('/')
+        // A password may contain '/', so the path is only cut off after the '@'.
+        val slash = rest.indexOf('/', rest.lastIndexOf('@') + 1)
         if (slash >= 0) rest = rest.substring(0, slash)
         val at = rest.lastIndexOf('@')
         val userInfo = if (at >= 0) rest.substring(0, at) else null

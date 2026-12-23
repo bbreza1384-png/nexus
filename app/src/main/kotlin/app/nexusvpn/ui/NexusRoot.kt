@@ -1,5 +1,6 @@
 package app.nexusvpn.ui
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -96,8 +97,12 @@ fun NexusRoot() {
     val settings: SettingsStore = koinInject()
     LaunchedEffect(Unit) {
         // Quietly refresh old subscriptions. Failures are stored on the subscription.
-        val hours = settings.load().subscriptionHours
-        if (hours > 0) runCatching { subscriptions.refreshStale(hours * 3_600_000L) }
+        // Checked again every 15 minutes while the app is open.
+        while (true) {
+            val hours = settings.load().subscriptionHours
+            if (hours > 0) runCatching { subscriptions.refreshStale(hours * 3_600_000L) }
+            delay(15 * 60_000L)
+        }
     }
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()

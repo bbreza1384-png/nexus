@@ -20,6 +20,7 @@ import app.nexusvpn.core.bench.Ranking
 import app.nexusvpn.core.Logger
 import app.nexusvpn.core.Redactor
 import app.nexusvpn.core.config.AppSettings
+import app.nexusvpn.core.config.ProbeTargets
 import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.core.config.SplitMode
 import app.nexusvpn.core.d
@@ -35,6 +36,7 @@ import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,9 +51,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 class NexusVpnService : VpnService() {
@@ -180,16 +180,23 @@ class NexusVpnService : VpnService() {
         }
     }
 
-    private fun runEngine() {
+    private suspend fun runEngine() {
         val m = bridge.machine
         try {
             startCore()
+            // An open tunnel is not a connection: Connected is only reported after traffic came back through it.
+            val verified = verifyTraffic(ConnectionState.CONNECTING)
+            // The user pressed stop meanwhile; stopEngine does the cleanup.
+            if (m.state.value != ConnectionState.CONNECTING) return
+            if (!verified) throw IllegalStateException(getString(R.string.err_no_traffic))
             if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
-                logger.i(TAG, "engine started, tunnel established")
+                logger.i(TAG, "traffic verified, connected (udp relay: ${TunnelProbe.udp(this)})")
                 showForeground(getString(R.string.notif_connected))
                 startMonitor()
             }
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            if (m.state.value != ConnectionState.STARTING && m.state.value != ConnectionState.CONNECTING) return
             logger.e(TAG, "engine start failed: ${t.message}", t)
             bridge.setError(Redactor.redact(t.message ?: t.javaClass.simpleName))
             cleanup()
@@ -281,16 +288,17 @@ class NexusVpnService : VpnService() {
     }
 
     /** Sends a real request through the tunnel. Returns false if it does not complete normally. */
-    private fun healthCheck(): Boolean = try {
-        val c = URL("https://www.gstatic.com/generate_204").openConnection() as HttpURLConnection
-        c.connectTimeout = 5_000
-        c.readTimeout = 5_000
-        c.instanceFollowRedirects = false
-        val code = c.responseCode
-        c.disconnect()
-        code == 204 || code == 200
-    } catch (e: Exception) {
-        false
+    private fun healthCheck(): Boolean =
+        TunnelProbe.web(this, ProbeTargets.urls(settingsStore.load().directDomains))
+
+    /** A few tries, because the VPN network needs a moment to appear. Gives up when the state leaves [during]. */
+    private suspend fun verifyTraffic(during: ConnectionState): Boolean {
+        repeat(3) {
+            delay(700)
+            if (bridge.machine.state.value != during) return false
+            if (healthCheck()) return true
+        }
+        return false
     }
 
     private suspend fun reconnect() {
@@ -317,16 +325,14 @@ class NexusVpnService : VpnService() {
                 cleanup(keepTunnel = true)
                 try {
                     startCore()
-                    if (!healthCheck()) {
-                        delay(1_500)
-                        if (!healthCheck()) throw IllegalStateException("no connectivity after restart")
-                    }
+                    if (!verifyTraffic(ConnectionState.RECONNECTING)) throw IllegalStateException("no connectivity after restart")
                     if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
                         logger.i(TAG, "reconnected on attempt ${i + 1}")
                         showForeground(getString(R.string.notif_connected))
                     }
                     return
                 } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
                     logger.w(TAG, "reconnect attempt ${i + 1} failed: ${t.message}")
                     // An attempt that failed because the network vanished again does not count.
                     if (hasPhysicalNetwork()) i++
@@ -361,16 +367,14 @@ class NexusVpnService : VpnService() {
             repo.select(id)
             try {
                 startCore()
-                if (!healthCheck()) {
-                    delay(1_500)
-                    if (!healthCheck()) throw IllegalStateException("no connectivity")
-                }
+                if (!verifyTraffic(ConnectionState.RECONNECTING)) throw IllegalStateException("no connectivity")
                 if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
                     logger.i(TAG, "failover succeeded")
                     showForeground(getString(R.string.notif_connected))
                 }
                 return true
             } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 logger.w(TAG, "failover attempt failed: ${t.message}")
             }
         }

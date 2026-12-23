@@ -14,7 +14,7 @@ import java.net.URL
 object SubscriptionFetcher {
     private const val MAX_BYTES = 5 * 1024 * 1024
 
-    class Fetched(val body: String, val info: SubscriptionInfo?, val title: String?)
+    class Fetched(val body: String, val info: SubscriptionInfo?, val title: String?, val intervalHours: Int?)
 
     suspend fun fetch(url: String, allowHttp: Boolean): Fetched =
         withContext(Dispatchers.IO) { fetchBlocking(url, allowHttp) }
@@ -30,7 +30,7 @@ object SubscriptionFetcher {
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 15_000
                 c.readTimeout = 20_000
-                c.setRequestProperty("User-Agent", "NexusVPN/0.3 (Android)")
+                c.setRequestProperty("User-Agent", "NexusVPN/0.6 (Android)")
                 c.setRequestProperty("Accept", "*/*")
                 val code = c.responseCode
                 if (code in 300..399) {
@@ -46,6 +46,7 @@ object SubscriptionFetcher {
                     body = String(bytes, Charsets.UTF_8),
                     info = SubscriptionInfo.parse(c.getHeaderField("subscription-userinfo")),
                     title = decodeTitle(c.getHeaderField("profile-title")),
+                    intervalHours = c.getHeaderField("profile-update-interval")?.trim()?.toIntOrNull(),
                 )
             } finally {
                 c.disconnect()

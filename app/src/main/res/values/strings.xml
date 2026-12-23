@@ -132,4 +132,5 @@
     <string name="dash_auto_trying">Checking %1$s (%2$d of %3$d)…</string>
     <string name="dash_auto_failed">None of the servers passed the connection check. Check your internet and try again.</string>
     <string name="servers_auto_sub">Connect to the fastest working server every time. Choosing a server yourself turns this off.</string>
+    <string name="err_no_traffic">The tunnel opened but no traffic passed through this server</string>
 </resources>

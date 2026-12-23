@@ -45,7 +45,9 @@ object ProxyLinkParser {
         val port = checkedPort(u.port, "VLESS")
         val q = u.query
         val enc = q["encryption"]
-        require(enc.isNullOrEmpty() || enc == "none") { "VLESS encryption \"$enc\" is not supported yet" }
+        require(enc.isNullOrEmpty() || enc == "none") {
+            "VLESS Encryption (ML-KEM) is an Xray-core feature that the sing-box engine cannot run"
+        }
         val warnings = mutableListOf<String>()
         val out = linkedMapOf<String, Any?>(
             "type" to "vless",
@@ -54,7 +56,8 @@ object ProxyLinkParser {
             "server_port" to port,
             "uuid" to uuid,
         )
-        q["flow"]?.takeIf { it.isNotEmpty() }?.let { out["flow"] = it }
+        // Xray's "-udp443" variant is the same flow on the wire; sing-box only knows the plain name.
+        q["flow"]?.takeIf { it.isNotEmpty() }?.let { out["flow"] = it.removeSuffix("-udp443") }
         out["packet_encoding"] = "xudp"
         tlsBlock(q, "none", warnings)?.let { out["tls"] = it }
         transportBlock(q)?.let { out["transport"] = it }
@@ -191,7 +194,7 @@ object ProxyLinkParser {
         }
         val obj = parsed as? Map<*, *> ?: throw IllegalArgumentException("The VMess link is malformed")
         fun field(k: String): String? = obj[k]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        val server = field("add") ?: throw IllegalArgumentException("The VMess link has no server address")
+        val server = field("add")?.removeSurrounding("[", "]") ?: throw IllegalArgumentException("The VMess link has no server address")
         val port = checkedPort(field("port")?.toIntOrNull(), "VMess")
         val id = field("id") ?: throw IllegalArgumentException("The VMess link has no user id")
         val warnings = mutableListOf<String>()
@@ -210,6 +213,8 @@ object ProxyLinkParser {
         field("alpn")?.let { q["alpn"] = it }
         field("fp")?.let { q["fp"] = it }
         field("net")?.let { q["type"] = it }
+        val skipVerify = field("allowInsecure") ?: field("insecure")
+        if (skipVerify == "1" || skipVerify == "true") q["allowInsecure"] = "1"
         tlsBlock(q, "none", warnings)?.let { out["tls"] = it }
         val tq = linkedMapOf<String, String>()
         tq["type"] = field("net") ?: "tcp"
@@ -259,7 +264,7 @@ object ProxyLinkParser {
         if (security == "none") return null
         require(security == "tls" || security == "reality") { "Security \"$security\" is not supported yet" }
         val tls = linkedMapOf<String, Any?>("enabled" to true)
-        val transportType = (q["type"] ?: "tcp").lowercase()
+        val transportType = transportName(q)
         val httpLike = transportType == "ws" || transportType == "httpupgrade" || transportType == "http" || transportType == "h2"
         // Like other clients, fall back to the Host header for the TLS server name when the link has no sni.
         val serverName = (q["sni"] ?: q["peer"])?.takeIf { it.isNotEmpty() }
@@ -291,8 +296,12 @@ object ProxyLinkParser {
         return tls
     }
 
+    /** "raw" is the newer Xray name for plain TCP. */
+    private fun transportName(q: Map<String, String>): String =
+        (q["type"] ?: "tcp").lowercase().let { if (it.isEmpty() || it == "raw") "tcp" else it }
+
     private fun transportBlock(q: Map<String, String>): Map<String, Any?>? {
-        val type = (q["type"] ?: "tcp").lowercase().ifEmpty { "tcp" }
+        val type = transportName(q)
         val host = q["host"]?.takeIf { it.isNotEmpty() }
         val path = q["path"]?.takeIf { it.isNotEmpty() } ?: "/"
         return when (type) {
@@ -311,6 +320,7 @@ object ProxyLinkParser {
             "http", "h2" -> linkedMapOf<String, Any?>("type" to "http", "path" to path).also {
                 if (host != null) it["host"] = listOf(host)
             }
+            "xhttp", "splithttp" -> throw IllegalArgumentException("XHTTP is an Xray-core transport that the sing-box engine cannot run")
             else -> throw IllegalArgumentException("Transport \"$type\" is not supported yet")
         }
     }

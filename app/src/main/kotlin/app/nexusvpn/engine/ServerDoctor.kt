@@ -24,8 +24,8 @@ object ServerDoctor {
         // QUIC-based and Reality servers do not answer an ordinary TLS handshake, so only name and port are checked.
         val checkTls = tlsMap != null && tlsMap["reality"] == null && outbound["type"] != "hysteria2"
         val sni = tlsMap?.get("server_name")?.toString() ?: host
-        val path = transport?.takeIf { it["type"] == "ws" }?.get("path")?.toString()
-        val wsHost = ((transport?.get("headers") as? Map<*, *>)?.get("Host") ?: host).toString()
+        val path = transport?.takeIf { it["type"] == "ws" || it["type"] == "httpupgrade" }?.get("path")?.toString()
+        val wsHost = ((transport?.get("headers") as? Map<*, *>)?.get("Host") ?: transport?.get("host") ?: host).toString()
 
         val address = runCatching { InetAddress.getByName(host) }.getOrNull()
         if (address == null) return@withContext Report(ServerVerdicts.of(false, false, null, null, false), null, null)

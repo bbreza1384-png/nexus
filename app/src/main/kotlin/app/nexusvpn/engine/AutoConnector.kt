@@ -6,6 +6,7 @@ import app.nexusvpn.core.bench.ProbeResult
 import app.nexusvpn.core.bench.Ranking
 import app.nexusvpn.core.bench.ServerTester
 import app.nexusvpn.core.bench.Target
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,6 +73,7 @@ class AutoConnector(
             val before = profiles.selectedId()
             try {
                 _checks.value = emptyMap()
+                stopIfRunning(app)
                 for ((i, id) in ids.withIndex()) {
                     _phase.value = Phase.Checking(i + 1, ids.size)
                     profiles.select(id)
@@ -79,6 +81,10 @@ class AutoConnector(
                     _checks.value = _checks.value + (id to result)
                     hardStop(app)
                 }
+            } catch (e: CancellationException) {
+                // Cancelling must not leave the phone connected to whichever server was being checked.
+                runCatching { bridge.stop(app) }
+                throw e
             } finally {
                 before?.let { profiles.select(it) }
                 if (isBusy(_phase.value)) _phase.value = Phase.Idle
@@ -101,6 +107,9 @@ class AutoConnector(
             return
         }
         _phase.value = Phase.Testing
+        // Measuring through an open tunnel would describe the current server, not the others.
+        stopIfRunning(context)
+        val before = profiles.selectedId()
         val candidates = rank(servers).take(MAX_TRIES)
         for ((i, s) in candidates.withIndex()) {
             currentCoroutineContext().ensureActive()
@@ -111,6 +120,7 @@ class AutoConnector(
                 return
             }
         }
+        before?.let { profiles.select(it) }
         _phase.value = Phase.AllFailed
     }
 
@@ -140,7 +150,9 @@ class AutoConnector(
             .sortedBy { Ranking.score(snapshot[it.id]) }
         val udpOnly = servers.filter { it.protocol == "hysteria2" }
         val unanswered = testable.filter { snapshot[it.id] == null }
-        return good + udpOnly + unanswered
+        // Keep a place among the first tries for UDP and JSON servers, which a TCP test cannot rank.
+        val untestable = udpOnly + servers.filter { it.protocol == "json" }
+        return good.take(MAX_TRIES - 2) + untestable + good.drop(MAX_TRIES - 2) + unanswered
     }
 
     private suspend fun connectAndVerify(context: Context): Boolean {
@@ -155,14 +167,13 @@ class AutoConnector(
             hardStop(context)
             return false
         }
-        delay(800L)
-        for (attempt in 0 until 2) {
-            if (IpCheck.fetch().error == null) return true
-            if (bridge.machine.state.value != ConnectionState.CONNECTED) break
-            delay(500L)
-        }
-        hardStop(context)
-        return false
+        // The service reports CONNECTED only after it verified traffic through the tunnel.
+        return true
+    }
+
+    private suspend fun stopIfRunning(context: Context) {
+        val s = bridge.machine.state.value
+        if (s != ConnectionState.STOPPED && s != ConnectionState.FAILED) hardStop(context)
     }
 
     private suspend fun hardStop(context: Context) {
@@ -175,9 +186,9 @@ class AutoConnector(
         withTimeoutOrNull(timeoutMs) { bridge.machine.state.first { it in wanted } }
 
     private companion object {
-        const val MAX_TRIES = 5
+        const val MAX_TRIES = 8
         const val FRESH_MS = 10L * 60L * 1000L
         const val TEST_BUDGET_MS = 8_000L
-        const val CONNECT_TIMEOUT_MS = 25_000L
+        const val CONNECT_TIMEOUT_MS = 40_000L
     }
 }

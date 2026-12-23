@@ -11,13 +11,30 @@ android {
         applicationId = "app.nexusvpn.client"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.0"
-        // libbox is built for arm64 only (see .github/workflows/libbox3.yml)
+        versionCode = 7
+        versionName = "0.6.0"
+        // libbox is built for arm64 only (see .github/workflows/libbox.yml)
         ndk { abiFilters += listOf("arm64-v8a") }
     }
+    // One permanent key, taken from CI secrets. Without it every CI run signs with a new key
+    // and a new APK cannot be installed over the previous one.
+    val keystore = System.getenv("NEXUS_KEYSTORE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (keystore != null) {
+            create("nexus") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("NEXUS_KEYSTORE_PASSWORD")
+                keyAlias = "nexus"
+                keyPassword = System.getenv("NEXUS_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (keystore != null) signingConfig = signingConfigs.getByName("nexus")
+        }
         release {
+            if (keystore != null) signingConfig = signingConfigs.getByName("nexus")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

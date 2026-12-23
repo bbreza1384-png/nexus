@@ -22,6 +22,10 @@ class SubscriptionStore(context: Context) {
         val total: Long?,
         val expireEpochSeconds: Long?,
         val lastError: String?,
+        /** Fingerprints of the servers in the last successful download. */
+        val keys: Set<String> = emptySet(),
+        /** Refresh interval the provider asks for, or null. */
+        val intervalHours: Int? = null,
     ) {
         val used: Long? get() = if (upload == null && download == null) null else (upload ?: 0L) + (download ?: 0L)
     }
@@ -47,9 +51,13 @@ class SubscriptionStore(context: Context) {
                     total = m["total"] as? Long,
                     expireEpochSeconds = m["expire"] as? Long,
                     lastError = m["error"] as? String,
+                    keys = (m["keys"] as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet(),
+                    intervalHours = (m["interval"] as? Long)?.toInt(),
                 )
             }
         } catch (e: Exception) {
+            // Keep the unreadable file: the next write would otherwise destroy the user's links for good.
+            runCatching { file.copyTo(File(file.path + ".bak"), overwrite = false) }
             emptyList()
         }
     }
@@ -81,6 +89,8 @@ class SubscriptionStore(context: Context) {
                 "total" to it.total,
                 "expire" to it.expireEpochSeconds,
                 "error" to it.lastError,
+                "keys" to it.keys.toList(),
+                "interval" to it.intervalHours,
             )
         }
         file.writeBytes(SecretBox.encrypt(MiniJson.write(rows)))

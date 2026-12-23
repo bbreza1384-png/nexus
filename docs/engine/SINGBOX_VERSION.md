@@ -1,8 +1,5 @@
 # sing-box version pin
 
-Candidate: 1.14.4 (seen in public libbox builds). NOT verified as the latest stable.
-The master spec mentions 1.14.10, which could not be confirmed.
-
-Action before Phase 2: open https://github.com/SagerNet/sing-box/releases, pick the latest
-non-pre-release tag, write it here, and build libbox from that exact tag in CI.
-Note: 1.14.0 removed the legacy DNS server format; generated configs must use the new format.
+In use: **v1.14.7** (workflow `libbox.yml`, release `libbox-v1.14.7`, downloaded by the app workflows).
+When changing it, update the tag in the workflows and rebuild libbox.
+Official sing-box has no XHTTP transport and no VLESS Encryption.

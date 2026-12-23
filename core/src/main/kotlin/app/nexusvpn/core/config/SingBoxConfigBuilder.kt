@@ -6,6 +6,7 @@ object SingBoxConfigBuilder {
     fun build(proxyOutbound: Map<String, Any?>, settings: AppSettings = AppSettings()): String {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
+        (proxy["transport"] as? Map<*, *>)?.let { proxy["transport"] = earlyData(it) }
         val dns = settings.dnsServer()
         // Names are resolved through the proxy over TCP (DNS over HTTPS, or plain TCP for a custom server).
         // Plain UDP DNS only works when the proxy server relays UDP, and many servers do not,
@@ -50,6 +51,8 @@ object SingBoxConfigBuilder {
                 "rules" to listOfNotNull(
                     linkedMapOf<String, Any?>("action" to "sniff"),
                     linkedMapOf<String, Any?>("protocol" to "dns", "action" to "hijack-dns"),
+                    // Port 53 is caught even when sniffing fails, before the private-address rule could send it out directly.
+                    linkedMapOf<String, Any?>("port" to listOf(53), "action" to "hijack-dns"),
                     // QUIC (HTTP/3) needs UDP. If the server cannot relay it, apps wait for a timeout before falling back to TCP.
                     // Rejecting it makes them switch to TCP immediately.
                     linkedMapOf<String, Any?>("network" to "udp", "port" to listOf(443), "action" to "reject"),
@@ -63,5 +66,22 @@ object SingBoxConfigBuilder {
             ),
         )
         return MiniJson.write(config)
+    }
+
+    /**
+     * Xray writes WebSocket early data as "?ed=2048" inside the path. sing-box needs it as separate fields.
+     * Done here rather than at import, so servers that are already saved benefit and keep their fingerprint.
+     */
+    private fun earlyData(transport: Map<*, *>): Map<*, *> {
+        val path = transport["path"] as? String
+        if (transport["type"] != "ws" || path == null || '?' !in path) return transport
+        val params = path.substringAfter('?').split('&')
+        val size = params.firstOrNull { it.startsWith("ed=") }?.removePrefix("ed=")?.toIntOrNull() ?: return transport
+        val rest = params.filterNot { it.startsWith("ed=") }.joinToString("&")
+        val out = LinkedHashMap<Any?, Any?>(transport)
+        out["path"] = path.substringBefore('?') + if (rest.isEmpty()) "" else "?$rest"
+        out["max_early_data"] = size
+        out["early_data_header_name"] = "Sec-WebSocket-Protocol"
+        return out
     }
 }

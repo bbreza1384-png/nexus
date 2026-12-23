@@ -50,5 +50,14 @@ DELETE FROM profile WHERE groupName = ?;
 claimProfile:
 UPDATE profile SET groupName = ? WHERE fingerprint = ? AND groupName IS NULL;
 
+selectByGroup:
+SELECT id, fingerprint, favorite FROM profile WHERE groupName = ?;
+
+setGroup:
+UPDATE profile SET groupName = ? WHERE id = ?;
+
+renameInGroup:
+UPDATE profile SET name = ? WHERE fingerprint = ? AND groupName = ?;
+
 selectAllSubscriptions:
 SELECT * FROM subscription ORDER BY name ASC;

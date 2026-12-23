@@ -24,7 +24,8 @@ data class SubscriptionInfo(
                 upload = map["upload"],
                 download = map["download"],
                 total = map["total"]?.takeIf { it > 0L },
-                expireEpochSeconds = map["expire"]?.takeIf { it > 0L },
+                // Some panels send milliseconds instead of seconds.
+                expireEpochSeconds = map["expire"]?.takeIf { it > 0L }?.let { if (it > 100_000_000_000L) it / 1000 else it },
             )
             val empty = info.upload == null && info.download == null && info.total == null && info.expireEpochSeconds == null
             return if (empty) null else info

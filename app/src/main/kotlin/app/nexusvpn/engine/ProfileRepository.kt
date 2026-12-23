@@ -11,6 +11,7 @@ import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.ShareLink
 import app.nexusvpn.core.config.SingBoxConfigBuilder
+import app.nexusvpn.core.config.SubscriptionSync
 import app.nexusvpn.data.db.NexusDatabase
 import java.io.File
 
@@ -142,7 +143,11 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     ): Boolean {
         if (db.nexusQueries.profileIdByFingerprint(fingerprint).executeAsOneOrNull() != null) {
             // Already stored. If it has no owner yet, the subscription adopts it.
-            if (group != null) db.nexusQueries.claimProfile(group, fingerprint)
+            if (group != null) {
+                db.nexusQueries.claimProfile(group, fingerprint)
+                // Follow the provider when it renames a server.
+                db.nexusQueries.renameInGroup(name, fingerprint, group)
+            }
             return false
         }
         db.nexusQueries.insertProfile(
@@ -151,8 +156,35 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         return true
     }
 
+    /** Applies a refreshed list to [group]'s saved servers. [others] are the lists of the other subscriptions. */
+    fun syncGroup(group: String, incoming: Set<String>, others: Map<String, Set<String>>) {
+        val owned = db.nexusQueries.selectByGroup(group).executeAsList()
+            .map { SubscriptionSync.Owned(it.id, it.fingerprint, it.favorite != 0L) }
+        val selected = selectedId()
+        var lostSelection = false
+        db.transaction {
+            for (action in SubscriptionSync.plan(owned, incoming, others)) {
+                when (action) {
+                    is SubscriptionSync.Action.Delete -> {
+                        db.nexusQueries.deleteProfile(action.id)
+                        if (action.id == selected) lostSelection = true
+                    }
+                    is SubscriptionSync.Action.Transfer -> db.nexusQueries.setGroup(action.group, action.id)
+                    is SubscriptionSync.Action.Detach -> db.nexusQueries.setGroup(null, action.id)
+                }
+            }
+        }
+        if (lostSelection) {
+            selectedFile.delete()
+            list().firstOrNull()?.let { select(it.id) }
+        }
+    }
+
     /** Removes every server that belongs to [group] and returns how many were removed. */
-    fun deleteGroup(group: String): Int {
+    fun deleteGroup(group: String, others: Map<String, Set<String>> = emptyMap()): Int {
+        db.nexusQueries.selectByGroup(group).executeAsList().forEach { row ->
+            others.entries.firstOrNull { row.fingerprint in it.value }?.let { db.nexusQueries.setGroup(it.key, row.id) }
+        }
         val ids = db.nexusQueries.selectIdsByGroup(group).executeAsList()
         if (ids.isEmpty()) return 0
         val selected = selectedId()
