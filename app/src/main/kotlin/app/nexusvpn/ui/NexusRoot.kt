@@ -161,7 +161,7 @@ fun NexusRoot() {
                     composable(Dest.Servers.route) { ServersScreen(onCompare = { nav.navigate("servers/compare") }) }
                     composable("servers/compare") { CompareScreen(back) }
                     composable(Dest.Subscriptions.route) { SubscriptionsScreen() }
-                    composable(Dest.Lab.route) { LabScreen() }
+                    composable("lab") { LabScreen() }
                     composable(Dest.Settings.route) { SettingsScreen(onOpen = { nav.navigate(it) }) }
                     composable("settings/dns") { DnsScreen(back) }
                     composable("settings/split") { SplitScreen(back) }
