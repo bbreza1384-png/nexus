@@ -15,6 +15,9 @@ data class AppSettings(
     val autoFastest: Boolean = true,
     /** How old a subscription may get before it is refreshed on app start. 0 turns this off. */
     val subscriptionHours: Int = 12,
+    val darkMode: Boolean = true,
+    /** Show the app in Persian instead of English. */
+    val persian: Boolean = false,
 ) {
     fun dnsServer(): String = when (dnsPreset) {
         "google" -> "8.8.8.8"
@@ -34,6 +37,8 @@ data class AppSettings(
             "blockDomains" to blockDomains,
             "autoFastest" to autoFastest,
             "subscriptionHours" to subscriptionHours,
+            "darkMode" to darkMode,
+            "persian" to persian,
         )
     )
 
@@ -76,6 +81,8 @@ data class AppSettings(
                 blockDomains = m["blockDomains"] as? String ?: "",
                 autoFastest = m["autoFastest"] as? Boolean ?: true,
                 subscriptionHours = (m["subscriptionHours"] as? Number)?.toInt() ?: 12,
+                darkMode = m["darkMode"] as? Boolean ?: true,
+                persian = m["persian"] as? Boolean ?: false,
             )
         }
     }

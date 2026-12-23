@@ -1,5 +1,9 @@
 package app.nexusvpn.ui
 
+import android.app.Activity
+import android.content.ContextWrapper
+import app.nexusvpn.design.IconBadge
+import app.nexusvpn.design.NexusSwitch
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -9,13 +13,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import app.nexusvpn.design.NexusIcon
 import app.nexusvpn.design.NexusIconButton
-import app.nexusvpn.engine.ProfileRepository
-import app.nexusvpn.engine.SubscriptionStore
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,14 +28,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,9 +59,7 @@ import app.nexusvpn.design.NexusCard
 import app.nexusvpn.design.NexusGhostButton
 import app.nexusvpn.design.NexusIcons
 import app.nexusvpn.design.NexusRadio
-import app.nexusvpn.design.ScreenTitle
 import app.nexusvpn.design.nexusCheckboxColors
-import app.nexusvpn.design.nexusSwitchColors
 import app.nexusvpn.design.nexusTextFieldColors
 import app.nexusvpn.engine.SettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -85,33 +82,108 @@ private val DNS_NAMES = mapOf(
 @Composable
 fun SettingsScreen(onOpen: (String) -> Unit) {
     val context = LocalContext.current
+    val p = Nexus.palette
     val store: SettingsStore = koinInject()
     var s by remember { mutableStateOf(store.load()) }
     fun update(n: AppSettings) {
         s = n
         store.save(n)
     }
-    Page(stringResource(R.string.nav_settings), subtitle = stringResource(R.string.settings_apply_note)) {
-        section(R.string.set_connection)
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    Page(stringResource(R.string.nav_settings), subtitle = stringResource(R.string.settings_subtitle)) {
         item {
-            Column {
+            SectionCard(NexusIcons.Link, R.string.set_connection) {
                 LinkRow(stringResource(R.string.dns_title), stringResource(DNS_NAMES[s.dnsPreset] ?: R.string.dns_cloudflare)) { onOpen("settings/dns") }
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.ipv6_title), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.ipv6_note), style = MaterialTheme.typography.bodySmall, color = Nexus.palette.textSecondary)
-                    }
-                    Switch(checked = s.ipv6, onCheckedChange = { update(s.copy(ipv6 = it)) }, colors = nexusSwitchColors())
-                }
+                Line()
+                SwitchRow(stringResource(R.string.ipv6_title), s.ipv6, stringResource(R.string.ipv6_note)) { update(s.copy(ipv6 = it)) }
+                Line()
                 LinkRow(stringResource(R.string.split_title), s.splitPackages.size.takeIf { s.splitMode != SplitMode.OFF }?.toString()) {
                     onOpen("settings/split")
                 }
+                Line()
                 LinkRow(stringResource(R.string.rules_title)) { onOpen("settings/rules") }
+                Line()
                 LinkRow(stringResource(R.string.kill_title)) { openVpnSettings(context) }
             }
         }
-        section(R.string.set_general)
-        item { Group { LinkRow(stringResource(R.string.sub_interval_title)) { onOpen("settings/interval") } } }
+        item {
+            SectionCard(NexusIcons.Gear, R.string.set_general) {
+                SwitchRow(stringResource(R.string.sub_interval_title), s.subscriptionHours > 0) {
+                    update(s.copy(subscriptionHours = if (it) 12 else 0))
+                }
+                if (s.subscriptionHours > 0) {
+                    LinkRow(stringResource(R.string.interval_row), stringResource(R.string.sub_interval_hours, s.subscriptionHours)) {
+                        onOpen("settings/interval")
+                    }
+                }
+                Line()
+                LinkRow(stringResource(R.string.nav_subscriptions)) { onOpen("subscriptions") }
+            }
+        }
+        item {
+            SectionCard(NexusIcons.Palette, R.string.set_appearance) {
+                SwitchRow(stringResource(R.string.dark_mode), s.darkMode) {
+                    update(s.copy(darkMode = it))
+                    Appearance.dark = it
+                }
+                Line()
+                SwitchRow("فارسی", s.persian) {
+                    update(s.copy(persian = it))
+                    context.findActivity()?.recreate()
+                }
+            }
+        }
+        item {
+            NexusCard(Modifier.fillMaxWidth(), onClick = { onOpen("settings/about") }, padding = PaddingValues(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    IconBadge(NexusIcons.Info, Color(0xFF8A3BFF))
+                    Column {
+                        Text(stringResource(R.string.about_nexus), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.version_value, version), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun SectionCard(icon: String, title: Int, content: @Composable ColumnScope.() -> Unit) {
+    NexusCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
+        Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            IconBadge(icon, Color(0xFF6A3BFF), size = 40.dp)
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+        }
+        Line()
+        content()
+    }
+}
+
+@Composable
+private fun Line() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Nexus.palette.track))
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, note: String? = null, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = Nexus.palette.textSecondary)
+        }
+        NexusSwitch(checked, onChange)
     }
 }
 
@@ -237,45 +309,6 @@ fun IntervalScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun SecurityScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val repo: ProfileRepository = koinInject()
-    val subscriptions: SubscriptionStore = koinInject()
-    var summary by remember { mutableStateOf<ProfileRepository.SecuritySummary?>(null) }
-    var httpSubs by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            httpSubs = subscriptions.list().count { it.allowHttp }
-            summary = repo.securitySummary()
-        }
-    }
-    Page(stringResource(R.string.security_title), onBack) {
-        item {
-            Group {
-                Check(true, stringResource(R.string.sec_storage))
-                Check(true, stringResource(R.string.sec_ipv6))
-                Check(httpSubs == 0, stringResource(R.string.sec_http_subs, httpSubs))
-                summary?.let {
-                    Check(it.noCertificateCheck.isEmpty(), stringResource(R.string.sec_insecure, it.noCertificateCheck.size), it.noCertificateCheck)
-                    Check(it.unencrypted.isEmpty(), stringResource(R.string.sec_plain, it.unencrypted.size), it.unencrypted)
-                    if (it.unchecked > 0) Text(stringResource(R.string.sec_unchecked, it.unchecked), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        item {
-            Group {
-                Text(stringResource(R.string.kill_note), style = MaterialTheme.typography.bodySmall, color = Nexus.palette.textSecondary)
-                NexusGhostButton(
-                    text = stringResource(R.string.kill_button),
-                    onClick = { openVpnSettings(context) },
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun DiagnosticsScreen(onBack: () -> Unit) {
     Page(stringResource(R.string.diag_title), onBack) { item { DiagnosticsCard() } }
 }
@@ -306,44 +339,8 @@ fun AboutScreen(onBack: () -> Unit) {
     }
 }
 
-private fun openVpnSettings(context: Context) {
+internal fun openVpnSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-}
-
-/** A scrolling screen with a title and, for sub pages, a back arrow. */
-@Composable
-internal fun Page(title: String, onBack: (() -> Unit)? = null, subtitle: String? = null, content: LazyListScope.() -> Unit) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarPadding.current),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onBack != null) {
-                    NexusIconButton(
-                        icon = if (rtl) NexusIcons.ChevronRight else NexusIcons.ChevronLeft,
-                        onClick = onBack,
-                        description = stringResource(R.string.cd_back),
-                    )
-                }
-                ScreenTitle(title, subtitle = subtitle)
-            }
-        }
-        content()
-    }
-}
-
-private fun LazyListScope.section(title: Int) {
-    item {
-        Text(
-            stringResource(title),
-            style = MaterialTheme.typography.labelMedium,
-            color = Nexus.palette.accentSoft,
-            modifier = Modifier.padding(start = 8.dp, top = 6.dp),
-        )
-    }
 }
 
 @Composable

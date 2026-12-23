@@ -1,6 +1,21 @@
 package app.nexusvpn.ui
 
 import android.app.Activity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import app.nexusvpn.core.config.CountryGuess
+import app.nexusvpn.design.FlagBadge
+import app.nexusvpn.design.IconBadge
+import app.nexusvpn.design.SegmentedTabs
 import android.net.VpnService
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -26,12 +41,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -67,7 +80,6 @@ import app.nexusvpn.design.NexusIconButton
 import app.nexusvpn.design.NexusIcons
 import app.nexusvpn.design.NexusMeter
 import app.nexusvpn.design.NexusRadio
-import app.nexusvpn.design.ScreenTitle
 import app.nexusvpn.design.SignalBars
 import app.nexusvpn.design.StatusPill
 import app.nexusvpn.design.nexusTextFieldColors
@@ -81,8 +93,181 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
+/** The server list, as in the design: search, filter tabs, flag rows and one-tap automatic selection. */
 @Composable
-fun ServersScreen(onCompare: () -> Unit) {
+fun ServersScreen(onOpen: (String) -> Unit) {
+    val p = Nexus.palette
+    val context = LocalContext.current
+    val repo: ProfileRepository = koinInject()
+    val store: ProbeStore = koinInject()
+    val bridge: EngineBridge = koinInject()
+    val settingsStore: SettingsStore = koinInject()
+    val vpnState by bridge.machine.state.collectAsState()
+    val vpnBusy = vpnState != ConnectionState.STOPPED && vpnState != ConnectionState.FAILED
+
+    var servers by remember { mutableStateOf(repo.list()) }
+    var selected by remember { mutableStateOf(repo.selectedId()) }
+    var autoOn by remember { mutableStateOf(settingsStore.load().autoFastest) }
+    var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf(0) }
+    var testing by remember { mutableStateOf(false) }
+    var testRound by remember { mutableStateOf(0) }
+    val results = remember { mutableStateMapOf<Long, ProbeResult>().also { it.putAll(store.load()) } }
+    val subscriptionIds = remember(servers) { repo.subscriptionServerIds() }
+
+    fun setAuto(on: Boolean) {
+        autoOn = on
+        settingsStore.save(settingsStore.load().copy(autoFastest = on))
+    }
+
+    // Measures servers that have no result yet, and all of them again after "Auto Select".
+    // Never while the VPN is up: that would measure the tunnel instead of the server.
+    LaunchedEffect(testRound, vpnBusy) {
+        if (vpnBusy) return@LaunchedEffect
+        val targets = servers
+            .filter { it.protocol != "json" && it.protocol != "hysteria2" && (testRound > 0 || it.id !in results) }
+            .map { Target(it.id, it.host, it.port) }
+        if (targets.isEmpty()) return@LaunchedEffect
+        testing = true
+        try {
+            ServerTester(SocketConnector()).testAll(targets, onResult = { r -> results[r.id] = r })
+            runCatching { store.save(results.values.toList()) }
+        } finally {
+            testing = false
+        }
+    }
+
+    val needle = query.trim()
+    val shown = servers
+        .filter {
+            when (tab) {
+                1 -> it.id !in subscriptionIds
+                2 -> it.id in subscriptionIds
+                else -> true
+            }
+        }
+        .filter { needle.isEmpty() || it.name.contains(needle, true) || it.protocol.contains(needle, true) || it.host.contains(needle, true) }
+
+    Page(
+        title = stringResource(R.string.nav_servers),
+        subtitle = stringResource(R.string.servers_subtitle),
+        art = R.drawable.art_globe,
+        action = {
+            NexusIconButton(
+                icon = NexusIcons.Plus,
+                onClick = { onOpen("servers/add") },
+                tint = p.textPrimary,
+                description = stringResource(R.string.add_server),
+            )
+        },
+    ) {
+        item { SearchField(query) { query = it } }
+        item {
+            SegmentedTabs(
+                labels = listOf(stringResource(R.string.group_all), stringResource(R.string.tab_free), stringResource(R.string.tab_premium)),
+                icons = listOf(NexusIcons.Globe, NexusIcons.Gift, NexusIcons.Crown),
+                selected = tab,
+                onSelect = { tab = it },
+            )
+        }
+        if (servers.isEmpty()) {
+            item {
+                NexusCard(Modifier.fillMaxWidth(), onClick = { onOpen("servers/add") }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IconBadge(NexusIcons.Plus, Color(0xFF3D4BFF))
+                        Text(stringResource(R.string.add_server), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+        items(shown, key = { it.id }) { s ->
+            val on = s.id == selected && !autoOn
+            NexusCard(
+                Modifier.fillMaxWidth(),
+                highlighted = on,
+                padding = PaddingValues(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                corner = 18.dp,
+                onClick = {
+                    setAuto(false)
+                    repo.select(s.id)
+                    selected = s.id
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    FlagBadge(CountryGuess.of(s.name), size = 46.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (s.id == selected) Dot(p.success, 8.dp)
+                            Text(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(s.protocol.uppercase(), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                    }
+                    PingBars(results[s.id])
+                    // The arrow opens the tools of this one server.
+                    NexusIconButton(
+                        icon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) NexusIcons.ChevronLeft else NexusIcons.ChevronRight,
+                        onClick = { onOpen("servers/add") },
+                        tint = p.textPrimary,
+                        description = stringResource(R.string.server_tools),
+                    )
+                }
+            }
+        }
+        if (servers.isNotEmpty()) {
+            item {
+                NexusButton(
+                    text = stringResource(
+                        when {
+                            testing -> R.string.auto_testing
+                            autoOn -> R.string.auto_select_on
+                            else -> R.string.auto_select
+                        },
+                    ),
+                    onClick = {
+                        setAuto(true)
+                        if (!vpnBusy) testRound++
+                    },
+                    icon = NexusIcons.Bolt,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(value: String, onChange: (String) -> Unit) {
+    val p = Nexus.palette
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(shape)
+            .background(p.glassStrong, shape)
+            .border(1.dp, p.glassBorderTop, shape)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        NexusIcon(NexusIcons.Search, tint = p.textPrimary, iconSize = 22.dp, strokeWidth = 2f)
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(stringResource(R.string.search_hint), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.textPrimary),
+                cursorBrush = SolidColor(p.accentSoft),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** Importing, testing and managing servers. */
+@Composable
+fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
     val p = Nexus.palette
     val repo: ProfileRepository = koinInject()
     val store: ProbeStore = koinInject()
@@ -222,12 +407,7 @@ fun ServersScreen(onCompare: () -> Unit) {
         .sortedBy { Ranking.score(it.second) }
         .take(5)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarPadding.current),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item { ScreenTitle(stringResource(R.string.nav_servers)) }
+    Page(stringResource(R.string.add_server), onBack) {
         item {
             NexusCard(Modifier.fillMaxWidth(), highlighted = autoOn, onClick = { setAuto(true) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

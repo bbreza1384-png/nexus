@@ -55,18 +55,8 @@ fun PowerOrb(
     orbSize: Dp = 240.dp,
 ) {
     val p = Nexus.palette
-    val ring by animateColorAsState(
-        when (phase) {
-            OrbPhase.IDLE -> p.accent.copy(alpha = 0.6f)
-            OrbPhase.WORKING -> p.accentSoft
-            OrbPhase.ONLINE -> p.accentEnd
-            OrbPhase.ERROR -> p.danger
-        },
-        tween(500),
-        label = "orbRing",
-    )
     val iconTint by animateColorAsState(
-        if (phase == OrbPhase.IDLE) Color(0xFFB4C2E8) else Color.White,
+        if (phase == OrbPhase.IDLE) Color(0xFFC6CBF5) else Color.White,
         tween(400),
         label = "orbIcon",
     )
@@ -110,60 +100,68 @@ fun PowerOrb(
         Canvas(Modifier.fillMaxSize()) {
             val c = center
             val base = size.minDimension / 2f
-            val r = base * 0.60f
-            val ringW = 5.dp.toPx()
+            val r = base * 0.76f
+            val ringW = 7.dp.toPx()
+            val live = 0.35f + 0.65f * online
 
-            // Outer glow. It breathes only while online.
-            val glowAlpha = 0.16f + 0.14f * online + 0.08f * breathe * online
+            val violet = if (phase == OrbPhase.ERROR) p.danger else Color(0xFFD13BFF)
+            val blue = if (phase == OrbPhase.ERROR) p.danger else Color(0xFF2A35FF)
+            val cyan = if (phase == OrbPhase.ERROR) p.danger else Color(0xFF12C8FF)
+            // Violet on the left, cyan on the right, closing on itself so there is no seam.
+            val sweep = Brush.sweepGradient(
+                0f to cyan, 0.25f to blue, 0.5f to violet, 0.75f to blue, 1f to cyan,
+                center = c,
+            )
+
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(ring.copy(alpha = glowAlpha), ring.copy(alpha = 0f)),
+                    colors = listOf(blue.copy(alpha = 0.45f * live + 0.1f * breathe * online), blue.copy(alpha = 0f)),
                     center = c,
                     radius = base,
                 ),
                 radius = base,
                 center = c,
             )
+            // Thin outer rim.
+            drawCircle(color = blue.copy(alpha = 0.45f), radius = base * 0.92f, center = c, style = Stroke(1.dp.toPx()))
 
-            // Two ripples expanding outward while online.
             if (online > 0.01f) {
-                for (i in 0..1) {
-                    val t = (ripple + i * 0.5f) % 1f
-                    drawCircle(
-                        color = ring.copy(alpha = (1f - t) * 0.30f * online),
-                        radius = r + (base - r) * t,
-                        center = c,
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
-                }
+                val t = ripple
+                drawCircle(
+                    color = cyan.copy(alpha = (1f - t) * 0.35f * online),
+                    radius = r + (base - r) * t,
+                    center = c,
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
             }
 
-            // Track.
-            drawCircle(color = p.track, radius = r, center = c, style = Stroke(width = ringW))
-
-            // Static ring when not working, spinning comet arc while working.
-            if (working < 0.99f) {
-                drawCircle(
-                    color = ring.copy(alpha = 1f - working),
+            // Dark disc.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(p.discTop, p.discBottom),
+                    center = Offset(c.x, c.y),
                     radius = r,
-                    center = c,
-                    style = Stroke(width = ringW),
-                )
-                if (online > 0.01f) {
-                    drawCircle(
-                        color = ring.copy(alpha = 0.22f * online),
-                        radius = r,
-                        center = c,
-                        style = Stroke(width = ringW * 3f),
-                    )
+                ),
+                radius = r,
+                center = c,
+            )
+
+            if (working < 0.99f) {
+                val a = (1f - working) * (0.55f + 0.45f * online)
+                // Halo made of wider, fainter copies of the ring.
+                for (i in 3 downTo 1) {
+                    drawCircle(sweep, r, c, alpha = a * 0.14f, style = Stroke(ringW + i * 5.dp.toPx()))
                 }
+                drawCircle(sweep, r, c, alpha = a, style = Stroke(ringW))
+                drawCircle(Color.White.copy(alpha = 0.55f * a), r - ringW * 0.25f, c, style = Stroke(1.dp.toPx()))
             }
             if (working > 0.01f) {
+                drawCircle(color = p.track, radius = r, center = c, style = Stroke(width = ringW))
                 rotate(degrees = spin, pivot = c) {
                     drawArc(
                         brush = Brush.sweepGradient(
-                            0f to ring.copy(alpha = 0f),
-                            0.75f to ring.copy(alpha = working),
+                            0f to violet.copy(alpha = 0f),
+                            0.75f to cyan.copy(alpha = working),
                             center = c,
                         ),
                         startAngle = 0f,
@@ -175,47 +173,17 @@ fun PowerOrb(
                     )
                 }
             }
-
-            // Jewel disc.
-            val dr = r * 0.84f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(p.discTop, p.discBottom),
-                    center = Offset(c.x, c.y - dr * 0.35f),
-                    radius = dr * 1.5f,
-                ),
-                radius = dr,
-                center = c,
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(ring.copy(alpha = 0.38f * online), ring.copy(alpha = 0f)),
-                    center = c,
-                    radius = dr,
-                ),
-                radius = dr,
-                center = c,
-            )
-            val inset = 3.dp.toPx()
-            drawArc(
-                color = Color.White.copy(alpha = 0.12f),
-                startAngle = 200f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = Offset(c.x - dr + inset, c.y - dr + inset),
-                size = Size(dr * 2f - inset * 2f, dr * 2f - inset * 2f),
-                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
-            )
+            drawCircle(color = blue.copy(alpha = 0.35f), radius = r * 0.80f, center = c, style = Stroke(1.dp.toPx()))
         }
         Box(
             Modifier
-                .size(orbSize * 0.52f)
+                .size(orbSize * 0.66f)
                 .clip(CircleShape)
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
-            NexusIcon(NexusIcons.Power, tint = iconTint, iconSize = orbSize * 0.2f, strokeWidth = 2.2f)
+            NexusIcon(NexusIcons.Power, tint = iconTint, iconSize = orbSize * 0.25f, strokeWidth = 2.4f)
         }
     }
 }

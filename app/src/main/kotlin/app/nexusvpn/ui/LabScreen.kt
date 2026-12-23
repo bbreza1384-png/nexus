@@ -13,14 +13,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import app.nexusvpn.core.bench.GaugeScale
 import app.nexusvpn.design.SpeedGauge
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +42,6 @@ import app.nexusvpn.design.NexusCard
 import app.nexusvpn.design.NexusGhostButton
 import app.nexusvpn.design.NexusIcons
 import app.nexusvpn.design.NexusMeter
-import app.nexusvpn.design.ScreenTitle
 import app.nexusvpn.engine.ConnectionHistory
 import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.LabStore
@@ -59,7 +55,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun LabScreen() {
+fun LabScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val p = Nexus.palette
     val bridge: EngineBridge = koinInject()
@@ -82,12 +78,7 @@ fun LabScreen() {
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarPadding.current),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item { ScreenTitle(stringResource(R.string.lab_title)) }
+    Page(stringResource(R.string.lab_title), onBack) {
         item {
             NexusCard(Modifier.fillMaxWidth()) {
                 CardHeader(NexusIcons.Bolt, stringResource(R.string.lab_speed))

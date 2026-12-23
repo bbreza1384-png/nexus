@@ -34,6 +34,12 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         Item(it.id, it.name, it.protocol, it.host, it.port.toInt(), it.favorite != 0L)
     }
 
+    /** Servers that came from a subscription (the "Premium" tab); the rest were added by hand. */
+    fun subscriptionServerIds(): Set<Long> = db.nexusQueries.selectAllProfiles().executeAsList()
+        .filter { it.groupName?.startsWith("sub:") == true }
+        .map { it.id }
+        .toSet()
+
     fun selectedId(): Long? =
         if (selectedFile.exists()) selectedFile.readText().trim().toLongOrNull() else null
 

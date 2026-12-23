@@ -16,6 +16,7 @@ import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.engine.SubscriptionRepository
 import app.nexusvpn.engine.SubscriptionStore
+import app.nexusvpn.engine.TrafficStore
 import app.nexusvpn.engine.AutoConnector
 import app.nexusvpn.engine.ConnectionClock
 import app.nexusvpn.engine.EngineBridge
@@ -48,6 +49,7 @@ val appModule = module {
     single { GroupStore(androidContext()) }
     single(createdAtStart = true) { ConnectionHistory(get(), androidContext()) }
     single { SettingsStore(androidContext()) }
+    single(createdAtStart = true) { TrafficStore(get(), androidContext()) }
     single { SubscriptionStore(androidContext()) }
     single { AutoConnector(get(), get(), get()) }
     single { SubscriptionRepository(get(), get()) }

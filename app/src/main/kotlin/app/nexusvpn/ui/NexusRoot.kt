@@ -2,7 +2,6 @@ package app.nexusvpn.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,7 +12,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.painterResource
 import app.nexusvpn.design.CardHeader
-import app.nexusvpn.design.NexusIconButton
 import kotlinx.coroutines.launch
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
@@ -50,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -63,23 +62,32 @@ import androidx.navigation.compose.rememberNavController
 import app.nexusvpn.R
 import app.nexusvpn.design.Nexus
 import app.nexusvpn.design.NexusBackground
+import app.nexusvpn.design.glow
 import app.nexusvpn.design.NexusCard
 import app.nexusvpn.design.NexusIcon
 import app.nexusvpn.design.NexusIcons
-import app.nexusvpn.design.ScreenTitle
 import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.engine.SubscriptionRepository
 import org.koin.compose.koinInject
 
 private enum class Dest(val route: String, @StringRes val label: Int, val icon: String) {
-    Dashboard("dashboard", R.string.nav_dashboard, NexusIcons.Shield),
+    Dashboard("dashboard", R.string.nav_home, NexusIcons.Home),
     Servers("servers", R.string.nav_servers, NexusIcons.Globe),
-    Subscriptions("subscriptions", R.string.nav_subscriptions, NexusIcons.Layers),
-    Settings("settings", R.string.nav_settings, NexusIcons.Sliders),
+    Statistics("statistics", R.string.nav_statistics, NexusIcons.Bars),
+    Settings("settings", R.string.nav_settings, NexusIcons.Gear),
+}
+
+/** Which bottom tab is lit for a route. */
+private fun tabOf(route: String?): Dest = when {
+    route == null || route == Dest.Dashboard.route -> Dest.Dashboard
+    route.startsWith("servers") -> Dest.Servers
+    route == Dest.Statistics.route || route == "lab" -> Dest.Statistics
+    else -> Dest.Settings
 }
 
 /** Entries of the three-line menu. */
 private enum class MenuItem(val route: String, @StringRes val label: Int, val icon: String) {
+    Subscriptions("subscriptions", R.string.nav_subscriptions, NexusIcons.Crown),
     Speed("lab", R.string.lab_speed, NexusIcons.Pulse),
     Compare("servers/compare", R.string.compare_title, NexusIcons.Layers),
     Security("settings/security", R.string.security_title, NexusIcons.ShieldCheck),
@@ -119,21 +127,12 @@ fun NexusRoot() {
         },
     ) {
     NexusBackground {
+        TopArtBackdrop()
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = p.textPrimary,
-            topBar = {
-                Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp)) {
-                    NexusIconButton(
-                        icon = NexusIcons.Menu,
-                        onClick = { scope.launch { drawer.open() } },
-                        tint = p.textPrimary,
-                        description = stringResource(R.string.cd_menu),
-                    )
-                }
-            },
             bottomBar = {
-                NexusNavBar(current?.destination?.route) { d ->
+                NexusNavBar(tabOf(current?.destination?.route)) { d ->
                     nav.navigate(d.route) {
                         popUpTo(Dest.Dashboard.route)
                         launchSingleTop = true
@@ -141,10 +140,15 @@ fun NexusRoot() {
                 }
             },
         ) { padding ->
-            CompositionLocalProvider(LocalBottomBarPadding provides padding.calculateBottomPadding()) {
+            val open: (String) -> Unit = { nav.navigate(it) { launchSingleTop = true } }
+            val openMenu: () -> Unit = { scope.launch { drawer.open() } }
+            CompositionLocalProvider(
+                LocalBottomBarPadding provides padding.calculateBottomPadding(),
+                LocalOpenMenu provides openMenu,
+            ) {
             val back: () -> Unit = { nav.popBackStack() }
             Box(
-                Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 NavHost(
@@ -157,11 +161,13 @@ fun NexusRoot() {
                     popEnterTransition = { fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 24 } },
                     popExitTransition = { fadeOut(tween(140)) },
                 ) {
-                    composable(Dest.Dashboard.route) { DashboardScreen() }
-                    composable(Dest.Servers.route) { ServersScreen(onCompare = { nav.navigate("servers/compare") }) }
+                    composable(Dest.Dashboard.route) { DashboardScreen(open) }
+                    composable(Dest.Servers.route) { ServersScreen(open) }
+                    composable("servers/add") { AddServersScreen(onCompare = { nav.navigate("servers/compare") }, onBack = back) }
+                    composable(Dest.Statistics.route) { StatisticsScreen(open) }
                     composable("servers/compare") { CompareScreen(back) }
-                    composable(Dest.Subscriptions.route) { SubscriptionsScreen() }
-                    composable("lab") { LabScreen() }
+                    composable("subscriptions") { SubscriptionsScreen() }
+                    composable("lab") { LabScreen(back) }
                     composable(Dest.Settings.route) { SettingsScreen(onOpen = { nav.navigate(it) }) }
                     composable("settings/dns") { DnsScreen(back) }
                     composable("settings/split") { SplitScreen(back) }
@@ -176,6 +182,18 @@ fun NexusRoot() {
         }
     }
     }
+}
+
+/** The soft violet and blue light behind every screen. */
+@Composable
+private fun TopArtBackdrop() {
+    if (!Nexus.palette.isDark) return
+    Image(
+        painterResource(R.drawable.art_bg),
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop,
+    )
 }
 
 @Composable
@@ -198,31 +216,31 @@ private fun NexusMenu(currentRoute: String?, onSelect: (MenuItem) -> Unit) {
 }
 
 @Composable
-private fun NexusNavBar(currentRoute: String?, onSelect: (Dest) -> Unit) {
+private fun NexusNavBar(current: Dest, onSelect: (Dest) -> Unit) {
     val p = Nexus.palette
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(34.dp)
     Box(
         Modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(p.bgBottom.copy(alpha = 0f), p.bgBottom.copy(alpha = 0.92f), p.bgBottom.copy(alpha = 0.92f)),
+                    listOf(p.bgBottom.copy(alpha = 0f), p.bgBottom.copy(alpha = 0.92f), p.bgBottom.copy(alpha = 0.96f)),
                 ),
             )
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 10.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .glow(Color(0xFF2E2BFF), 34.dp, 8.dp, 0.35f)
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(p.navFillTop, p.navFillBottom)), shape)
                 .border(1.dp, Brush.verticalGradient(listOf(p.glassBorderTop, p.glassBorderBottom)), shape)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
             Dest.entries.forEach { d ->
-                NavItem(d, selected = currentRoute == d.route, onClick = { onSelect(d) }, modifier = Modifier.weight(1f))
+                NavItem(d, selected = current == d, onClick = { onSelect(d) }, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -231,18 +249,26 @@ private fun NexusNavBar(currentRoute: String?, onSelect: (Dest) -> Unit) {
 @Composable
 private fun NavItem(dest: Dest, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = Nexus.palette
-    val bg by animateColorAsState(if (selected) p.accent.copy(alpha = 0.18f) else Color.Transparent, tween(250), label = "navBg")
-    val tint by animateColorAsState(if (selected) p.accentSoft else p.textTertiary, tween(250), label = "navTint")
+    val tint by animateColorAsState(if (selected) p.textPrimary else p.textSecondary, tween(250), label = "navTint")
+    val line by animateColorAsState(if (selected) Color(0xFF9D6BFF) else Color.Transparent, tween(250), label = "navLine")
     Column(
         modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(bg)
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 9.dp, horizontal = 4.dp),
+            .padding(vertical = 7.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        NexusIcon(dest.icon, tint = tint, iconSize = 24.dp, strokeWidth = if (selected) 2f else 1.8f)
+        Box(contentAlignment = Alignment.Center) {
+            if (selected) {
+                Box(
+                    Modifier.size(44.dp).background(
+                        Brush.radialGradient(listOf(Color(0xFF5A3BFF).copy(alpha = 0.65f), Color.Transparent)),
+                    ),
+                )
+            }
+            NexusIcon(dest.icon, tint = tint, iconSize = 25.dp, strokeWidth = if (selected) 2.3f else 1.8f)
+        }
         Text(
             stringResource(dest.label),
             style = MaterialTheme.typography.labelSmall,
@@ -250,5 +276,6 @@ private fun NavItem(dest: Dest, selected: Boolean, onClick: () -> Unit, modifier
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Box(Modifier.size(width = 34.dp, height = 2.dp).clip(CircleShape).background(line))
     }
 }
