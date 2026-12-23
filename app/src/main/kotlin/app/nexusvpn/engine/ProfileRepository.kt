@@ -81,6 +81,13 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         return SecuritySummary(rows.size, insecure, plain, unchecked)
     }
 
+    /** The stored proxy settings of one server, or null for full JSON profiles. */
+    fun outbound(id: Long): Map<*, *>? {
+        val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull() ?: return null
+        if (row.protocol == "json") return null
+        return runCatching { JsonReader.parse(SecretBox.decrypt(row.configEncrypted)) as? Map<*, *> }.getOrNull()
+    }
+
     fun delete(id: Long) {
         val wasSelected = selectedId() == id
         db.nexusQueries.deleteProfile(id)

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_menu">منو</string>
+    <string name="ok">باشه</string>
+    <string name="check_all">تست واقعی همه‌ی سرورها</string>
+    <string name="check_cancel">تست %1$d از %2$d (برای توقف بزنید)</string>
+    <string name="check_failed">ترافیک رد نشد</string>
+    <string name="check_ok">تأخیر واقعی: %1$d ms</string>
+    <string name="group_title">گروه سرور</string>
+    <string name="group_hint">نام گروه (خالی = حذف)</string>
+    <string name="group_all">همه</string>
+    <string name="doctor_title">عیب‌یابی سرور</string>
+    <string name="doctor_json">این نوع کانفیگ قابل عیب‌یابی نیست.</string>
+    <string name="doctor_dns">نام سرور پیدا نشد. احتمالاً دامنه فیلتر یا اشتباه است.</string>
+    <string name="doctor_port">پورت جواب نمی‌دهد. سرور خاموش است یا پورت روی شبکه‌ی شما بسته است.</string>
+    <string name="doctor_no_tls">سرور بدون TLS جواب می‌دهد ولی لینک TLS خواسته. TLS را در پنل یا لینک خاموش کنید.</string>
+    <string name="doctor_tls">اتصال TLS شکست خورد. SNI، گواهی و پورت را بررسی کنید؛ ممکن است شبکه این SNI را مسدود کرده باشد.</string>
+    <string name="doctor_ws">سرور درخواست WebSocket را رد کرد. path و host را بررسی کنید.</string>
+    <string name="doctor_ok">سرور با این تنظیمات در دسترس است. اگر باز وصل نمی‌شود، شاید شناسه‌ی کاربر اشتباه یا منقضی باشد.</string>
+</resources>

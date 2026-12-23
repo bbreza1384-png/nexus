@@ -33,6 +33,7 @@ object NexusIcons {
     const val ChevronRight = "M9.5 5.5 L16 12 L9.5 18.5"
     const val ChevronLeft = "M14.5 5.5 L8 12 L14.5 18.5"
     const val Home = "M4 11 L12 4 L20 11 V20 H14.5 V14.5 H9.5 V20 H4 Z"
+    const val Menu = "M4 6.5 H20 M4 12 H20 M4 17.5 H20"
     const val Plus = "M12 5 V19 M5 12 H19"
     const val Bolt = "M13 2.5 L5 13.5 H11.5 L10.5 21.5 L19 10.5 H12.5 Z"
     const val Check = "M5 12.5 L10 17.5 L19 7"

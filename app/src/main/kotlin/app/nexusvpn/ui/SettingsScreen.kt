@@ -94,7 +94,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
     Page(stringResource(R.string.nav_settings), subtitle = stringResource(R.string.settings_apply_note)) {
         section(R.string.set_connection)
         item {
-            Group {
+            Column {
                 LinkRow(stringResource(R.string.dns_title), stringResource(DNS_NAMES[s.dnsPreset] ?: R.string.dns_cloudflare)) { onOpen("settings/dns") }
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -112,14 +112,6 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         }
         section(R.string.set_general)
         item { Group { LinkRow(stringResource(R.string.sub_interval_title)) { onOpen("settings/interval") } } }
-        section(R.string.set_tools)
-        item {
-            Group {
-                LinkRow(stringResource(R.string.security_title)) { onOpen("settings/security") }
-                LinkRow(stringResource(R.string.diag_title)) { onOpen("settings/diagnostics") }
-                LinkRow(stringResource(R.string.about_title)) { onOpen("settings/about") }
-            }
-        }
     }
 }
 

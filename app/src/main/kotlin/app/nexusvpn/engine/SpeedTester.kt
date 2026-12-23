@@ -47,6 +47,16 @@ object SpeedTester {
         Report(SpeedMath.latency(samples), dns, down, up)
     }
 
+    data class Quick(val delayMs: Long?, val downMbps: Double?)
+
+    /** Short test used when checking many servers one after another: delay and a 1 MB download. */
+    suspend fun quick(): Quick = withContext(Dispatchers.IO) {
+        request()
+        val delay = request()
+        val down = attempt { download({}, 1_000_000) { ensureActive() } }
+        Quick(delay, down)
+    }
+
     private inline fun attempt(block: () -> Double?): Double? = try {
         block()
     } catch (e: IOException) {
@@ -71,8 +81,8 @@ object SpeedTester {
         null
     }
 
-    private inline fun download(noinline onSpeed: (Double) -> Unit, check: () -> Unit): Double? {
-        val c = open("https://speed.cloudflare.com/__down?bytes=$DOWN_BYTES")
+    private inline fun download(noinline onSpeed: (Double) -> Unit, size: Int = DOWN_BYTES, check: () -> Unit): Double? {
+        val c = open("https://speed.cloudflare.com/__down?bytes=$size")
         try {
             if (c.responseCode != 200) return null
             val buffer = ByteArray(32 * 1024)

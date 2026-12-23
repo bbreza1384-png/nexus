@@ -35,6 +35,7 @@ class AutoConnector(
 ) {
     sealed interface Phase {
         data object Idle : Phase
+        data class Checking(val index: Int, val total: Int) : Phase
         data object Testing : Phase
         data class Trying(val name: String, val index: Int, val total: Int) : Phase
         data object NoServers : Phase
@@ -59,13 +60,39 @@ class AutoConnector(
         }
     }
 
+    private val _checks = MutableStateFlow<Map<Long, SpeedTester.Quick>>(emptyMap())
+    /** Results of the last full check, by server id. A null delay means no traffic went through. */
+    val checks: StateFlow<Map<Long, SpeedTester.Quick>> = _checks.asStateFlow()
+
+    /** Connects to each server in turn and measures real traffic through it. Needs the VPN permission. */
+    fun checkAll(context: Context, ids: List<Long>) {
+        job?.cancel()
+        val app = context.applicationContext
+        job = scope.launch {
+            val before = profiles.selectedId()
+            try {
+                _checks.value = emptyMap()
+                for ((i, id) in ids.withIndex()) {
+                    _phase.value = Phase.Checking(i + 1, ids.size)
+                    profiles.select(id)
+                    val result = if (connectAndVerify(app)) SpeedTester.quick() else SpeedTester.Quick(null, null)
+                    _checks.value = _checks.value + (id to result)
+                    hardStop(app)
+                }
+            } finally {
+                before?.let { profiles.select(it) }
+                if (isBusy(_phase.value)) _phase.value = Phase.Idle
+            }
+        }
+    }
+
     fun cancel() {
         job?.cancel()
         job = null
         if (isBusy(_phase.value)) _phase.value = Phase.Idle
     }
 
-    private fun isBusy(p: Phase) = p is Phase.Testing || p is Phase.Trying
+    private fun isBusy(p: Phase) = p is Phase.Testing || p is Phase.Trying || p is Phase.Checking
 
     private suspend fun run(context: Context) {
         val servers = profiles.list()

@@ -151,7 +151,8 @@ fun DashboardScreen() {
     val running = state == ConnectionState.STARTING || state == ConnectionState.CONNECTING ||
         state == ConnectionState.CONNECTED || state == ConnectionState.RECONNECTING
     val busy = state == ConnectionState.STOPPING
-    val autoBusy = autoPhase is AutoConnector.Phase.Testing || autoPhase is AutoConnector.Phase.Trying
+    val autoBusy = autoPhase is AutoConnector.Phase.Testing || autoPhase is AutoConnector.Phase.Trying ||
+        autoPhase is AutoConnector.Phase.Checking
 
     val phase = if (autoBusy) OrbPhase.WORKING else when (state) {
         ConnectionState.STOPPED -> OrbPhase.IDLE

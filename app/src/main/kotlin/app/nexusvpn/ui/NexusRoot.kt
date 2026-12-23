@@ -1,5 +1,20 @@
 package app.nexusvpn.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.res.painterResource
+import app.nexusvpn.design.CardHeader
+import app.nexusvpn.design.NexusIconButton
+import kotlinx.coroutines.launch
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -9,11 +24,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,21 +72,19 @@ import app.nexusvpn.engine.SubscriptionRepository
 import org.koin.compose.koinInject
 
 private enum class Dest(val route: String, @StringRes val label: Int, val icon: String) {
+    Dashboard("dashboard", R.string.nav_dashboard, NexusIcons.Shield),
     Servers("servers", R.string.nav_servers, NexusIcons.Globe),
     Subscriptions("subscriptions", R.string.nav_subscriptions, NexusIcons.Layers),
-    Dashboard("dashboard", R.string.nav_dashboard, NexusIcons.Home),
-    Lab("lab", R.string.nav_lab, NexusIcons.Pulse),
     Settings("settings", R.string.nav_settings, NexusIcons.Sliders),
 }
 
-private val Hexagon = GenericShape { size, _ ->
-    moveTo(size.width * 0.5f, 0f)
-    lineTo(size.width, size.height * 0.25f)
-    lineTo(size.width, size.height * 0.75f)
-    lineTo(size.width * 0.5f, size.height)
-    lineTo(0f, size.height * 0.75f)
-    lineTo(0f, size.height * 0.25f)
-    close()
+/** Entries of the three-line menu. */
+private enum class MenuItem(val route: String, @StringRes val label: Int, val icon: String) {
+    Speed("lab", R.string.lab_speed, NexusIcons.Pulse),
+    Compare("servers/compare", R.string.compare_title, NexusIcons.Layers),
+    Security("settings/security", R.string.security_title, NexusIcons.ShieldCheck),
+    Diagnostics("settings/diagnostics", R.string.diag_title, NexusIcons.Bolt),
+    About("settings/about", R.string.about_title, NexusIcons.Globe),
 }
 
 /** Height of the floating bottom bar. Screens add it to their bottom padding so content can scroll underneath it. */
@@ -93,10 +102,36 @@ fun NexusRoot() {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
     val p = Nexus.palette
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val route = current?.destination?.route
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = drawer.isOpen,
+        drawerContent = {
+            NexusMenu(route) { item ->
+                scope.launch { drawer.close() }
+                nav.navigate(item.route) {
+                    popUpTo(Dest.Dashboard.route)
+                    launchSingleTop = true
+                }
+            }
+        },
+    ) {
     NexusBackground {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = p.textPrimary,
+            topBar = {
+                Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp)) {
+                    NexusIconButton(
+                        icon = NexusIcons.Menu,
+                        onClick = { scope.launch { drawer.open() } },
+                        tint = p.textPrimary,
+                        description = stringResource(R.string.cd_menu),
+                    )
+                }
+            },
             bottomBar = {
                 NexusNavBar(current?.destination?.route) { d ->
                     nav.navigate(d.route) {
@@ -140,6 +175,26 @@ fun NexusRoot() {
             }
         }
     }
+    }
+}
+
+@Composable
+private fun NexusMenu(currentRoute: String?, onSelect: (MenuItem) -> Unit) {
+    val p = Nexus.palette
+    ModalDrawerSheet(drawerContainerColor = p.bgMid, drawerContentColor = p.textPrimary, modifier = Modifier.width(290.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.nexus_logo), contentDescription = null, modifier = Modifier.height(36.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+            }
+            MenuItem.entries.forEach { item ->
+                NexusCard(Modifier.fillMaxWidth(), highlighted = currentRoute == item.route, onClick = { onSelect(item) }) {
+                    CardHeader(item.icon, stringResource(item.label))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -159,7 +214,6 @@ private fun NexusNavBar(currentRoute: String?, onSelect: (Dest) -> Unit) {
     ) {
         Row(
             Modifier
-                .padding(top = 8.dp)
                 .fillMaxWidth()
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(p.navFillTop, p.navFillBottom)), shape)
@@ -168,29 +222,8 @@ private fun NexusNavBar(currentRoute: String?, onSelect: (Dest) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Dest.entries.forEach { d ->
-                if (d == Dest.Dashboard) {
-                    Spacer(Modifier.weight(1f))
-                } else {
-                    val selected = currentRoute?.startsWith(d.route) == true
-                    NavItem(d, selected = selected, onClick = { onSelect(d) }, modifier = Modifier.weight(1f))
-                }
+                NavItem(d, selected = currentRoute == d.route, onClick = { onSelect(d) }, modifier = Modifier.weight(1f))
             }
-        }
-        val home = currentRoute == Dest.Dashboard.route
-        val label = stringResource(Dest.Dashboard.label)
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (-12).dp)
-                .size(width = 62.dp, height = 68.dp)
-                .clip(Hexagon)
-                .background(Brush.verticalGradient(listOf(p.accentEnd, p.accent)))
-                .border(if (home) 2.dp else 0.dp, if (home) Color.White.copy(alpha = 0.7f) else Color.Transparent, Hexagon)
-                .clickable(role = Role.Tab) { onSelect(Dest.Dashboard) }
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            NexusIcon(Dest.Dashboard.icon, tint = Color.White, iconSize = 28.dp, strokeWidth = 2f)
         }
     }
 }

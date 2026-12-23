@@ -1,5 +1,14 @@
 package app.nexusvpn.ui
 
+import android.app.Activity
+import android.net.VpnService
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import app.nexusvpn.core.health.ServerVerdict
+import app.nexusvpn.engine.AutoConnector
+import app.nexusvpn.engine.GroupStore
+import app.nexusvpn.engine.ServerDoctor
+import java.util.Locale
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
@@ -96,6 +105,15 @@ fun ServersScreen(onCompare: () -> Unit) {
     var testJob by remember { mutableStateOf<Job?>(null) }
     var sortBySpeed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val groupStore: GroupStore = koinInject()
+    val auto: AutoConnector = koinInject()
+    val autoPhase by auto.phase.collectAsState()
+    val checks by auto.checks.collectAsState()
+    var groups by remember { mutableStateOf(groupStore.load()) }
+    var group by remember { mutableStateOf<String?>(null) }
+    var grouping by remember { mutableStateOf<Long?>(null) }
+    var groupName by remember { mutableStateOf("") }
+    var doctor by remember { mutableStateOf<String?>(null) }
 
     fun reload() {
         servers = repo.list()
@@ -150,6 +168,29 @@ fun ServersScreen(onCompare: () -> Unit) {
         }
     }
 
+    fun checkAll() {
+        auto.checkAll(context, servers.map { it.id })
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) checkAll()
+    }
+
+    fun examine(id: Long) {
+        val outbound = repo.outbound(id)
+        if (vpnBusy || outbound == null) {
+            doctor = context.getString(if (vpnBusy) R.string.test_disconnect_first else R.string.doctor_json)
+            return
+        }
+        doctor = context.getString(R.string.ip_checking)
+        scope.launch {
+            val r = ServerDoctor.examine(outbound)
+            doctor = if (r == null) context.getString(R.string.doctor_json) else listOfNotNull(
+                context.getString(verdictText(r.verdict)), r.address?.let { "IP: $it" }, r.detail,
+            ).joinToString("\n\n")
+        }
+    }
+
     fun startTest() {
         if (testing) return
         val targets = servers.filter { it.protocol != "json" && it.protocol != "hysteria2" }.map { Target(it.id, it.host, it.port) }
@@ -168,7 +209,8 @@ fun ServersScreen(onCompare: () -> Unit) {
 
     val sorted = if (sortBySpeed) servers.sortedBy { Ranking.score(results[it.id]) } else servers
     val needle = query.trim()
-    val shown = if (needle.isEmpty()) sorted else sorted.filter {
+    val inGroup = if (group == null) sorted else sorted.filter { groups[it.id] == group }
+    val shown = if (needle.isEmpty()) inGroup else inGroup.filter {
         it.name.contains(needle, true) || it.host.contains(needle, true) || it.protocol.contains(needle, true)
     }
     val progress = if (testing) results.values.count { it.testedAt >= testStartedAt } else 0
@@ -291,6 +333,22 @@ fun ServersScreen(onCompare: () -> Unit) {
                     onClick = { sortBySpeed = !sortBySpeed },
                     modifier = Modifier.padding(top = 14.dp),
                 )
+                val checking = autoPhase as? AutoConnector.Phase.Checking
+                NexusGhostButton(
+                    text = if (checking != null) stringResource(R.string.check_cancel, checking.index, checking.total)
+                    else stringResource(R.string.check_all),
+                    onClick = {
+                        if (checking != null) {
+                            auto.cancel()
+                            bridge.stop(context)
+                        } else {
+                            val intent = VpnService.prepare(context)
+                            if (intent != null) permission.launch(intent) else checkAll()
+                        }
+                    },
+                    enabled = checking != null || (!vpnBusy && servers.isNotEmpty()),
+                    modifier = Modifier.padding(top = 10.dp),
+                )
                 NexusGhostButton(
                     text = stringResource(R.string.compare_title),
                     onClick = onCompare,
@@ -363,6 +421,16 @@ fun ServersScreen(onCompare: () -> Unit) {
                 )
             }
         }
+        if (groups.isNotEmpty()) {
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf<String?>(null).plus(groups.values.distinct().sorted()).forEach { name ->
+                        val label = name ?: stringResource(R.string.group_all)
+                        NexusGhostButton(text = if (name == group) "✓ $label" else label, onClick = { group = name })
+                    }
+                }
+            }
+        }
         items(shown, key = { it.id }) { s ->
             val probe = results[s.id]
             val level = qualityLevel(probe)
@@ -400,7 +468,31 @@ fun ServersScreen(onCompare: () -> Unit) {
                     color = if (level > 0) qualityColor(level) else p.textTertiary,
                     modifier = Modifier.padding(top = 12.dp),
                 )
+                checks[s.id]?.let { c ->
+                    val speed = c.downMbps?.let { String.format(Locale.US, " · %.1f Mbps", it) }.orEmpty()
+                    Text(
+                        if (c.delayMs == null) stringResource(R.string.check_failed)
+                        else stringResource(R.string.check_ok, c.delayMs.toInt()) + speed,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (c.delayMs == null) p.danger else p.success,
+                    )
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                    NexusIconButton(
+                        icon = NexusIcons.Pulse,
+                        onClick = { examine(s.id) },
+                        tint = p.textTertiary,
+                        description = stringResource(R.string.doctor_title),
+                    )
+                    NexusIconButton(
+                        icon = NexusIcons.Layers,
+                        onClick = {
+                            groupName = groups[s.id].orEmpty()
+                            grouping = s.id
+                        },
+                        tint = if (s.id in groups) p.accentSoft else p.textTertiary,
+                        description = stringResource(R.string.group_title),
+                    )
                     NexusIconButton(
                         icon = NexusIcons.Star,
                         onClick = {
@@ -432,6 +524,36 @@ fun ServersScreen(onCompare: () -> Unit) {
         }
     }
 
+    doctor?.let { message ->
+        AlertDialog(
+            onDismissRequest = { doctor = null },
+            title = { Text(stringResource(R.string.doctor_title)) },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { doctor = null }) { Text(stringResource(R.string.ok)) } },
+        )
+    }
+    grouping?.let { id ->
+        AlertDialog(
+            onDismissRequest = { grouping = null },
+            title = { Text(stringResource(R.string.group_title)) },
+            text = {
+                OutlinedTextField(
+                    value = groupName,
+                    onValueChange = { groupName = it },
+                    label = { Text(stringResource(R.string.group_hint)) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    groups = groupStore.assign(id, groupName)
+                    if (group !in groups.values) group = null
+                    grouping = null
+                }) { Text(stringResource(R.string.config_save)) }
+            },
+            dismissButton = { TextButton(onClick = { grouping = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     pendingExport?.let { text ->
         AlertDialog(
             onDismissRequest = { pendingExport = null },
@@ -465,4 +587,13 @@ private fun readTextFile(context: Context, uri: Uri): String? = runCatching {
 }.getOrNull()
 
 private const val MAX_FILE_BYTES = 1024 * 1024
+
+private fun verdictText(v: ServerVerdict) = when (v) {
+    ServerVerdict.DNS_FAILED -> R.string.doctor_dns
+    ServerVerdict.PORT_CLOSED -> R.string.doctor_port
+    ServerVerdict.TLS_NOT_SPOKEN -> R.string.doctor_no_tls
+    ServerVerdict.TLS_FAILED -> R.string.doctor_tls
+    ServerVerdict.WEBSOCKET_REFUSED -> R.string.doctor_ws
+    ServerVerdict.REACHABLE -> R.string.doctor_ok
+}
 

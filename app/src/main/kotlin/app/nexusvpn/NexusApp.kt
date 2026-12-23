@@ -9,6 +9,7 @@ import app.nexusvpn.core.Redactor
 import app.nexusvpn.data.DatabaseFactory
 import app.nexusvpn.data.db.NexusDatabase
 import app.nexusvpn.engine.ConnectionHistory
+import app.nexusvpn.engine.GroupStore
 import app.nexusvpn.engine.LabStore
 import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
@@ -44,6 +45,7 @@ val appModule = module {
     single { ProfileRepository(get(), androidContext()) }
     single { ProbeStore(androidContext()) }
     single { LabStore(androidContext()) }
+    single { GroupStore(androidContext()) }
     single(createdAtStart = true) { ConnectionHistory(get(), androidContext()) }
     single { SettingsStore(androidContext()) }
     single { SubscriptionStore(androidContext()) }
