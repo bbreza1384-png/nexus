@@ -236,8 +236,8 @@ private fun DrawScope.worldMap(
     }
     // Data hopping between cities along arcs.
     for (i in 0 until 5) {
-        val a = cities[i * 2]
-        val b = cities[i * 2 + 9]
+        val a = cities[(i * 2) % cities.size]
+        val b = cities[(i * 2 + 9) % cities.size]
         val c = Offset((a.x + b.x) / 2f, minOf(a.y, b.y) - abs(b.x - a.x) * 0.22f)
         val arc = Path()
         arc.moveTo(a.x, a.y)
