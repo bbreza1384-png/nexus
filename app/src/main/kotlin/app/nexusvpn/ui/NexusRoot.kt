@@ -1,5 +1,6 @@
 package app.nexusvpn.ui
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -73,20 +74,20 @@ import org.koin.compose.koinInject
 private enum class Dest(val route: String, @StringRes val label: Int, val icon: String) {
     Dashboard("dashboard", R.string.nav_home, NexusIcons.Home),
     Servers("servers", R.string.nav_servers, NexusIcons.Globe),
-    Statistics("statistics", R.string.nav_statistics, NexusIcons.Bars),
     Settings("settings", R.string.nav_settings, NexusIcons.Gear),
 }
 
 /** Which bottom tab is lit for a route. */
 private fun tabOf(route: String?): Dest = when {
-    route == null || route == Dest.Dashboard.route -> Dest.Dashboard
+    // Statistics and the speed test are opened from the menu, so they belong to Home.
+    route == null || route == Dest.Dashboard.route || route == "statistics" || route == "lab" -> Dest.Dashboard
     route.startsWith("servers") -> Dest.Servers
-    route == Dest.Statistics.route || route == "lab" -> Dest.Statistics
     else -> Dest.Settings
 }
 
 /** Entries of the three-line menu. */
 private enum class MenuItem(val route: String, @StringRes val label: Int, val icon: String) {
+    Statistics("statistics", R.string.nav_statistics, NexusIcons.Bars),
     Subscriptions("subscriptions", R.string.nav_subscriptions, NexusIcons.Crown),
     Speed("lab", R.string.lab_speed, NexusIcons.Pulse),
     Compare("servers/compare", R.string.compare_title, NexusIcons.Layers),
@@ -164,7 +165,7 @@ fun NexusRoot() {
                     composable(Dest.Dashboard.route) { DashboardScreen(open) }
                     composable(Dest.Servers.route) { ServersScreen(open) }
                     composable("servers/add") { AddServersScreen(onCompare = { nav.navigate("servers/compare") }, onBack = back) }
-                    composable(Dest.Statistics.route) { StatisticsScreen(open) }
+                    composable("statistics") { StatisticsScreen(open) }
                     composable("servers/compare") { CompareScreen(back) }
                     composable("subscriptions") { SubscriptionsScreen() }
                     composable("lab") { LabScreen(back) }
@@ -259,14 +260,15 @@ private fun NavItem(dest: Dest, selected: Boolean, onClick: () -> Unit, modifier
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (selected) {
-                Box(
-                    Modifier.size(44.dp).background(
-                        Brush.radialGradient(listOf(Color(0xFF5A3BFF).copy(alpha = 0.65f), Color.Transparent)),
-                    ),
-                )
-            }
+        Box(
+            Modifier.size(30.dp).drawBehind {
+                if (selected) {
+                    val r = 24.dp.toPx()
+                    drawCircle(Brush.radialGradient(listOf(Color(0xFF5A3BFF).copy(alpha = 0.65f), Color.Transparent), center, r), r, center)
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
             NexusIcon(dest.icon, tint = tint, iconSize = 25.dp, strokeWidth = if (selected) 2.3f else 1.8f)
         }
         Text(
