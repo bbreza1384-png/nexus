@@ -20,8 +20,12 @@ object ImportReader {
     fun read(input: String): List<ImportItem> {
         val detected = FormatDetector.detect(input)
         val parser = parsers[detected.format]
-        return parser?.read(detected.text)
-            ?: listOf(ImportItem.Failed("Import", FormatDetector.problem(detected.format) ?: "This format is not supported"))
+            ?: return listOf(ImportItem.Failed("Import", FormatDetector.problem(detected.format) ?: "This format is not supported"))
+        return try {
+            parser.read(detected.text)
+        } catch (e: RuntimeException) {
+            listOf(ImportItem.Failed("Import", "This file could not be read. It may be damaged or incomplete"))
+        }
     }
 
     private fun wireGuard(text: String): ImportItem = try {

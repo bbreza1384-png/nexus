@@ -63,6 +63,8 @@ object ShareLink {
                 tls?.get("server_name")?.let { q["sni"] = it.toString() }
                 (tls?.get("alpn") as? List<*>)?.let { q["alpn"] = it.joinToString(",") }
                 if (tls?.get("insecure") == true) q["insecure"] = "1"
+                if (tls?.get("disable_sni") == true) q["disable_sni"] = "1"
+                mport(outbound)?.let { q["mport"] = it }
                 (outbound["obfs"] as? Map<*, *>)?.let {
                     q["obfs"] = it["type"].toString()
                     q["obfs-password"] = it["password"].toString()
@@ -90,13 +92,7 @@ object ShareLink {
             }
             "hysteria" -> {
                 val q = linkedMapOf<String, String>()
-                (outbound["server_ports"] as? List<*>)?.let { ranges ->
-                    q["mport"] = ranges.joinToString(",") {
-                        val from = it.toString().substringBefore(':')
-                        val to = it.toString().substringAfter(':')
-                        if (from == to) from else "$from-$to"
-                    }
-                }
+                mport(outbound)?.let { q["mport"] = it }
                 q["upmbps"] = str(outbound, "up_mbps")
                 q["downmbps"] = str(outbound, "down_mbps")
                 outbound["auth_str"]?.let { q["auth"] = it.toString() }
@@ -142,6 +138,13 @@ object ShareLink {
             }
             else -> null
         }
+    }
+
+    /** ["20000:30000", "443:443"] back to "20000-30000,443". */
+    private fun mport(o: Map<*, *>): String? = (o["server_ports"] as? List<*>)?.joinToString(",") {
+        val from = it.toString().substringBefore(':')
+        val to = it.toString().substringAfter(':')
+        if (from == to) from else "$from-$to"
     }
 
     private fun vmess(name: String, server: String, port: String, o: Map<*, *>): String {
@@ -224,13 +227,7 @@ object ShareLink {
     private fun query(q: Map<String, String>) =
         if (q.isEmpty()) "" else "?" + q.entries.joinToString("&") { it.key + "=" + encode(it.value) }
 
-    private fun encode(s: String): String = buildString {
-        for (b in s.toByteArray(Charsets.UTF_8)) {
-            val c = (b.toInt() and 0xFF).toChar()
-            if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "-._~") append(c)
-            else append('%').append("%02X".format(b.toInt() and 0xFF))
-        }
-    }
+    private fun encode(s: String) = Links.encode(s)
 
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 

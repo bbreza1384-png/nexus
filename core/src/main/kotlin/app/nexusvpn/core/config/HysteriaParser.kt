@@ -40,15 +40,15 @@ object HysteriaParser : LinkParser {
         require(n != null && n > 0) { "The Hysteria link has no $label speed" }
         return n
     }
+}
 
-    /** "20000-30000,443" becomes sing-box's ["20000:30000", "443:443"]. */
-    private fun portRanges(value: String): List<String> = value.split(',').map { part ->
-        val ends = part.trim().split('-').map { it.toIntOrNull() }
-        val from = ends.first()
-        val to = ends.last()
-        require(ends.size <= 2 && from != null && to != null && from in 1..65535 && to in from..65535) {
-            "The Hysteria link has an invalid port range (mport)"
-        }
-        "$from:$to"
+/** "20000-30000,443" becomes sing-box's ["20000:30000", "443:443"]. */
+internal fun portRanges(value: String): List<String> = value.split(',').map { part ->
+    val ends = part.trim().split('-').map { it.toIntOrNull() }
+    val from = ends.first()
+    val to = ends.last()
+    require(ends.size <= 2 && from != null && to != null && from in 1..65535 && to in from..65535) {
+        "The link has an invalid port range (mport)"
     }
+    "$from:$to"
 }

@@ -82,18 +82,19 @@ object ShadowsocksParser : LinkParser {
             if (pluginOpts != null) out["plugin_opts"] = pluginOpts
         }
         if (udpOverTcp) out["udp_over_tcp"] = true
+        val warnings = mutableListOf<String>()
+        if (!Ciphers.isDocumented(method)) warnings += "The cipher \"$method\" may not be supported by sing-box"
         val shadowTls = when {
             usesShadowTlsPlugin -> ShadowTls.fromPlugin(shadowTlsOptions, hp.first, port)
             shadowTlsParameter != null -> ShadowTls.fromParameter(shadowTlsParameter, hp.first, port)
             else -> null
-        } ?: return ParsedLink("shadowsocks", hp.first, port, name, out, emptyList())
+        } ?: return ParsedLink("shadowsocks", hp.first, port, name, out, warnings)
 
         require(plugin == null) { "ShadowTLS cannot be combined with another Shadowsocks plugin" }
         // The address people connect to is the ShadowTLS one.
         out["server"] = shadowTls.server
         out["server_port"] = shadowTls.port
         out["detour"] = ShadowTls.TAG
-        val warnings = mutableListOf<String>()
         if (!udpOverTcp) {
             out["network"] = "tcp"
             warnings += "ShadowTLS carries TCP only, so UDP traffic will not work"

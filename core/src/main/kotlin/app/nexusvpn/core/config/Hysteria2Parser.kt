@@ -11,14 +11,7 @@ object Hysteria2Parser : LinkParser {
         val port = checkedPort(u.port ?: 443, "Hysteria2")
         val q = u.query
         val warnings = mutableListOf<String>()
-        val tls = linkedMapOf<String, Any?>("enabled" to true)
-        q["sni"]?.takeIf { it.isNotEmpty() }?.let { tls["server_name"] = it }
-        val alpn = q["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
-        if (!alpn.isNullOrEmpty()) tls["alpn"] = alpn
-        if (q["insecure"] == "1" || q["insecure"] == "true") {
-            tls["insecure"] = true
-            warnings += "This link disables certificate verification (insecure)"
-        }
+        val tls = quicTls(q, warnings, q.first("sni"))
         if (!q["pinSHA256"].isNullOrEmpty()) warnings += "Certificate pinning (pinSHA256) is not supported and was ignored"
         val out = linkedMapOf<String, Any?>(
             "type" to "hysteria2",
@@ -28,6 +21,7 @@ object Hysteria2Parser : LinkParser {
             "password" to password,
             "tls" to tls,
         )
+        q.first("mport")?.let { out["server_ports"] = portRanges(it) }
         val obfs = q["obfs"]
         if (!obfs.isNullOrEmpty() && obfs != "none") {
             require(obfs == "salamander") { "Hysteria2 obfuscation \"$obfs\" is not supported yet" }
@@ -35,7 +29,7 @@ object Hysteria2Parser : LinkParser {
             require(obfsPassword.isNotEmpty()) { "The Hysteria2 link has no obfuscation password" }
             out["obfs"] = linkedMapOf<String, Any?>("type" to "salamander", "password" to obfsPassword)
         }
-        warnIgnored(q, setOf("sni", "alpn", "insecure", "pinSHA256", "obfs", "obfs-password"), warnings)
+        warnIgnored(q, QUIC_TLS_PARAMS + setOf("sni", "pinSHA256", "obfs", "obfs-password", "mport"), warnings)
         return ParsedLink("hysteria2", u.host, port, u.fragment, out, warnings)
     }
 }

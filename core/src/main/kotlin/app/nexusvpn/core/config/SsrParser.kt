@@ -7,14 +7,6 @@ package app.nexusvpn.core.config
 object SsrParser : LinkParser {
     override val schemes = listOf("ssr")
 
-    private val LEGACY = setOf(
-        "aes-128-ctr", "aes-192-ctr", "aes-256-ctr", "aes-128-cfb", "aes-192-cfb", "aes-256-cfb",
-        "rc4-md5", "chacha20-ietf", "xchacha20",
-    )
-    private val MODERN = setOf(
-        "none", "aes-128-gcm", "aes-192-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
-    )
-
     override fun parse(link: String): NexusProfile {
         val malformed = "The SSR link is malformed"
         val decoded = Base64Lite.decodeToString(link.substringAfter("://").substringBefore('#').trim())
@@ -28,7 +20,7 @@ object SsrParser : LinkParser {
             "ShadowsocksR (protocol \"$protocol\", obfs \"$obfs\") is not supported by sing-box"
         }
         val cipher = method.lowercase()
-        require(cipher in LEGACY || cipher in MODERN) { "The cipher \"$method\" is not supported by sing-box" }
+        require(cipher in Ciphers.LEGACY || cipher in Ciphers.MODERN) { "The cipher \"$method\" is not supported by sing-box" }
         val password = Base64Lite.decodeToString(secret).orEmpty()
         require(password.isNotEmpty()) { "The SSR link has no password" }
         val serverPort = checkedPort(port.toIntOrNull(), "SSR")
@@ -38,7 +30,7 @@ object SsrParser : LinkParser {
             ?.takeIf { it.isNotEmpty() }
 
         val warnings = mutableListOf("SSR link with origin/plain was imported as ordinary Shadowsocks")
-        if (cipher in LEGACY) warnings += "This server uses an old, weak Shadowsocks cipher"
+        if (cipher in Ciphers.LEGACY) warnings += "This server uses an old, weak Shadowsocks cipher"
         val out = linkedMapOf<String, Any?>(
             "type" to "shadowsocks",
             "tag" to "proxy",

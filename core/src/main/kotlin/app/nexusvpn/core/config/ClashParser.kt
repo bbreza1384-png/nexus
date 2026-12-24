@@ -111,7 +111,7 @@ internal object ClashParser : DocumentParser {
                 make(
                     "hysteria2", f.str("password", "auth"), null,
                     mapOf(
-                        "sni" to sni(), "insecure" to insecure(), "alpn" to alpn(),
+                        "sni" to sni(), "insecure" to insecure(), "alpn" to alpn(), "mport" to f.str("ports"),
                         "obfs" to f.str("obfs"), "obfs-password" to f.str("obfs-password"),
                     ),
                 )

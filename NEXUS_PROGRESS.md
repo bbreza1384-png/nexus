@@ -5,7 +5,7 @@
 - [x] فاز ۳: TUIC، WireGuard، Hysteria 1، AnyTLS
 - [x] فاز ۴: پروتکل‌های تکمیلی
 - [x] فاز ۵: فرمت‌ها، Subscription و QR
-- [ ] فاز ۶: یکپارچه‌سازی و گزارش نهایی
+- [x] فاز ۶: یکپارچه‌سازی و `NEXUS_IMPORT_FINAL_REPORT.md`
 
 ## انجام‌شده در فاز ۲
 - مدل `NexusProfile`، ذخیره‌سازی `StoredProfile`، رابط `LinkParser` و Parser جدا برای هر پروتکل.
