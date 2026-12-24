@@ -1,6 +1,4 @@
-```yaml
 name: Verify Xray configs
-
 on:
   workflow_dispatch:
 
@@ -31,7 +29,7 @@ jobs:
           go-version-file: xray-src/go.mod
           cache-dependency-path: xray-src/go.sum
 
-      - name: Build Xray (host, and an android/arm64 compile check)
+      - name: Build Xray
         working-directory: xray-src
         run: |
           CGO_ENABLED=0 go build -trimpath -ldflags="-checklinkname=0" -o "$RUNNER_TEMP/xray" ./main
@@ -47,29 +45,32 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Core tests (writes the generated configs)
+      - name: Core tests
         env:
           NEXUS_XRAY_FIXTURES: ${{ runner.temp }}/fixtures
         run: gradle --no-daemon --rerun-tasks :core:test
 
-      - name: Validate every config with the real core
+      - name: Validate configs
         run: |
           cd "$RUNNER_TEMP"
-          count=0; failed=0
+          count=0
+          failed=0
           for f in fixtures/*.json; do
             count=$((count+1))
             if ! sudo ./xray run -test -config "$f" > out.log 2>&1; then
-              echo "::error::Xray rejected $f"; tail -n 5 out.log; failed=$((failed+1))
+              echo "::error::Xray rejected $f"
+              tail -n 5 out.log
+              failed=$((failed+1))
             fi
           done
           echo "checked $count, rejected $failed"
           test "$count" -gt 0 && test "$failed" -eq 0
 
-      - name: Negative control (the check must be able to fail)
+      - name: Negative control
         run: |
           cd "$RUNNER_TEMP"
           echo '{"outbounds":[{"protocol":"trojan","settings":{"address":"example.com","port":443,"password":"x"}}]}' > bad.json
           if ./xray run -test -config bad.json > /dev/null 2>&1; then
-            echo "::error::an invalid config was accepted"; exit 1
+            echo "::error::an invalid config was accepted"
+            exit 1
           fi
-```
