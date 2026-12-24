@@ -10,10 +10,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -54,6 +57,9 @@ interface TunnelDriver {
 
     /** Other servers to try, best first. */
     fun failoverCandidates(): List<Long>
+
+    /** The server the user has chosen. A failover target is only reused while this stays the same. */
+    fun selection(): Long? = null
 }
 
 interface SessionListener {
@@ -63,6 +69,9 @@ interface SessionListener {
     fun onFailure(failure: SessionFailure, cause: Throwable?, blocking: Boolean)
 
     fun onAttemptFailed(cause: Throwable) {}
+
+    /** [delayMs] is waited before reconnecting because the connection keeps dropping. */
+    fun onFlapping(delayMs: Long) {}
 
     /**
      * The session is over and holds no resources; the service may stop. A newer start may already be on its way,
@@ -78,7 +87,8 @@ interface SessionListener {
  * interface is only released by [stop] or [destroy]. A first connection the user started themselves is the
  * exception: the device was not protected before it, so a failure releases the interface and reports the error.
  *
- * Only one operation runs at a time. A new one cancels the previous one and waits for it to return.
+ * Only one operation runs at a time. A new one cancels the previous one and waits for it to return. A stop does
+ * not wait longer than [stopWaitMs], so a hung native call cannot keep the user from disconnecting.
  */
 class SessionController(
     private val scope: CoroutineScope,
@@ -88,11 +98,21 @@ class SessionController(
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val reconnectDelaysMs: LongArray = Backoff.reconnectDelaysMs,
     private val blockedRetryMs: LongArray = longArrayOf(10_000, 30_000, 60_000, 120_000, 300_000),
+    private val startTimeoutMs: Long = 30_000,
+    private val stopWaitMs: Long = 5_000,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var operation: Job? = null
     private var pendingStart: StartOrigin? = null
-    private var destroyed = false
+    @Volatile private var destroyed = false
+    @Volatile private var userRetry = false
+
+    /** Times of recent connection losses, for flap damping. */
+    private val losses = ArrayDeque<Long>()
+
+    /** The server a failover settled on, and the user's selection at that moment. */
+    @Volatile private var failedOverTo: Pair<Long, Long?>? = null
 
     @Volatile var blocking = false
         private set
@@ -104,8 +124,9 @@ class SessionController(
 
     /** Returns false when a session is already running or stopping. */
     @Synchronized
-    fun start(origin: StartOrigin): Boolean {
+    fun start(origin: StartOrigin, holdOnly: Boolean = false): Boolean {
         if (destroyed) return false
+        userRetry = false
         if (origin == StartOrigin.SYSTEM) protectedSession = true
         if (machine.state.value == ConnectionState.STOPPING) {
             pendingStart = origin
@@ -116,7 +137,7 @@ class SessionController(
             publish()
             return false
         }
-        launchOperation { connect() }
+        launchOperation { if (holdOnly) holdAfterCrashes() else connect() }
         return true
     }
 
@@ -128,19 +149,35 @@ class SessionController(
         if (machine.state.value == ConnectionState.STOPPING) return
         machine.dispatch(ConnectionEvent.StopRequested)
         publish()
-        launchOperation { shutDown() }
+        launchOperation(waitForPreviousMs = stopWaitMs) { shutDown() }
     }
 
-    /** The running engine stopped working or must be rebuilt. Ignored unless CONNECTED. */
+    /**
+     * The running engine stopped working or, with [rebuild], must be rebuilt for new settings. Ignored unless
+     * CONNECTED.
+     */
     @Synchronized
-    fun connectionLost() {
+    fun connectionLost(rebuild: Boolean = false) {
         if (destroyed || !machine.dispatch(ConnectionEvent.ConnectionLost)) return
-        launchOperation { recover() }
+        val delayMs = if (rebuild) 0 else flapDelay()
+        launchOperation { recover(delayMs) }
     }
 
-    /** Ends the wait of a blocked session early (the user asked, or the network changed). */
-    fun retry() {
+    /**
+     * Ends the wait of a blocked session early. [byUser] is false for automatic signals such as a network
+     * change, which must not restart an engine that is held back after repeated crashes.
+     */
+    fun retry(byUser: Boolean = true) {
+        if (byUser) userRetry = true
         wake.trySend(Unit)
+    }
+
+    private fun flapDelay(): Long {
+        val now = clock()
+        losses.addLast(now)
+        while (losses.isNotEmpty() && now - losses.first() > FLAP_WINDOW_MS) losses.removeFirst()
+        val extra = losses.size - FLAP_FREE
+        return if (extra < 0) 0 else minOf(FLAP_MAX_MS, FLAP_STEP_MS shl minOf(extra, 4))
     }
 
     @Synchronized
@@ -149,40 +186,73 @@ class SessionController(
         destroyed = true
         operation?.cancel()
         val wasBlocking = blocking
-        driver.stopEngine()
-        driver.releaseTunnel()
+        runCatching { driver.stopEngine() }
+        runCatching { driver.releaseTunnel() }
         blocking = false
         // A plain failure stays visible; anything that was still running or blocking is now over.
         if (wasBlocking || machine.state.value != ConnectionState.ERROR) {
             machine.dispatch(ConnectionEvent.StopRequested)
             machine.dispatch(ConnectionEvent.EngineStopped)
         }
-        publish()
+        listener.onStatus(SessionStatus(machine.state.value, false, null))
     }
 
     // ---- operations ---------------------------------------------------------------------------
 
     @OptIn(DelicateCoroutinesApi::class)
-    private fun launchOperation(block: suspend () -> Unit) {
+    private fun launchOperation(waitForPreviousMs: Long? = null, block: suspend () -> Unit) {
         val previous = operation
         previous?.cancel()
         // ATOMIC: even an operation that is cancelled at once waits for its predecessor, keeping them in line.
         operation = scope.launch(start = CoroutineStart.ATOMIC) {
-            withContext(NonCancellable) { previous?.join() }
+            withContext(NonCancellable) {
+                if (waitForPreviousMs == null) previous?.join()
+                else withTimeoutOrNull(waitForPreviousMs) { previous?.join() }
+            }
             ensureActive()
-            block()
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                ensureActive()
+                unexpected(t)
+            }
         }
+    }
+
+    /** An error outside the engine calls (storage, system services). Fail closed instead of crashing. */
+    private suspend fun unexpected(cause: Throwable) {
+        if (protectedSession) {
+            enterBlocked(SessionFailure.RECOVERY_FAILED, cause)
+            keepRecovering()
+        } else {
+            abandon(cause)
+        }
+    }
+
+    private fun abandon(cause: Throwable) {
+        runCatching { driver.stopEngine() }
+        runCatching { driver.releaseTunnel() }
+        blocking = false
+        listener.onFailure(SessionFailure.START_FAILED, cause, false)
+        machine.dispatch(ConnectionEvent.ErrorOccurred)
+        publish()
+        listener.onEnded()
     }
 
     private suspend fun connect() {
         waiting = null
+        failedOverTo = null
+        synchronized(this) { losses.clear() }
         if (protectedSession) blocking = driver.holdTunnel()
         publish()
         try {
             startAttempt(null, "udp")
-            if (!driver.probe() && machine.state.value == ConnectionState.CONNECTING) {
+            if (!probe()) {
                 // Plain DNS for the server name may be tampered with; try once over HTTPS.
                 startAttempt(null, "https")
+                requireProbe()
             }
             established()
         } catch (e: CancellationException) {
@@ -193,25 +263,34 @@ class SessionController(
                 enterBlocked(SessionFailure.START_FAILED, t)
                 keepRecovering()
             } else {
-                driver.stopEngine()
-                driver.releaseTunnel()
-                blocking = false
-                listener.onFailure(SessionFailure.START_FAILED, t, false)
-                machine.dispatch(ConnectionEvent.ErrorOccurred)
-                publish()
-                listener.onEnded()
+                abandon(t)
             }
         }
     }
 
-    private suspend fun recover() {
+    /** The engine keeps killing the process: block without starting it until the user asks. */
+    private suspend fun holdAfterCrashes() {
+        enterBlocked(SessionFailure.START_FAILED, IllegalStateException("Engine crash loop"))
+        if (!blocking) return
+        while (!userRetry) wake.receive()
+        keepRecovering(retryNow = true)
+    }
+
+    private suspend fun recover(flapDelayMs: Long) {
         blocking = driver.holdTunnel()
         publish()
+        if (flapDelayMs > 0) {
+            listener.onFlapping(flapDelayMs)
+            pause(flapDelayMs)
+        }
+        val preferred = failedOverTo?.takeIf { it.second == driver.selection() }?.first
         var i = 0
         while (i < reconnectDelaysMs.size) {
             if (reconnectDelaysMs[i] > 0) pause(reconnectDelaysMs[i])
             awaitNetwork()
-            if (tryServer(null, if (i % 2 == 1) "https" else "udp")) return
+            // A failover target that worked is tried first; the last two attempts go back to the user's choice.
+            val target = preferred?.takeIf { i < reconnectDelaysMs.size - 2 }
+            if (tryServer(target, if (i % 2 == 1) "https" else "udp")) return
             // An attempt that failed because the network vanished again does not count.
             if (driver.network() == NetworkStatus.AVAILABLE) i++
         }
@@ -221,11 +300,15 @@ class SessionController(
     }
 
     /** While blocked, tries again from time to time so a server that comes back is used. */
-    private suspend fun keepRecovering() {
+    private suspend fun keepRecovering(retryNow: Boolean = false) {
         var round = 0
+        var now = retryNow
         while (blocking) {
-            wake.tryReceive() // drop a signal that is older than this wait
-            withTimeoutOrNull(blockedRetryMs[minOf(round, blockedRetryMs.lastIndex)]) { wake.receive() }
+            if (!now) {
+                wake.tryReceive() // drop a signal that is older than this wait
+                withTimeoutOrNull(blockedRetryMs[minOf(round, blockedRetryMs.lastIndex)]) { wake.receive() }
+            }
+            now = false
             awaitNetwork()
             if (!machine.dispatch(ConnectionEvent.RetryRequested)) return
             publish()
@@ -239,20 +322,22 @@ class SessionController(
     private suspend fun failover(): Boolean {
         if (!machine.dispatch(ConnectionEvent.FailoverStarted)) return false
         publish()
+        val chosen = driver.selection()
         for (id in driver.failoverCandidates().take(3)) {
             awaitNetwork()
-            if (tryServer(id, "udp")) return true
+            if (tryServer(id, "udp")) {
+                failedOverTo = id to chosen
+                return true
+            }
         }
         return false
     }
 
     private suspend fun tryServer(serverId: Long?, directDns: String): Boolean = try {
         startAttempt(serverId, directDns)
-        if (!driver.probe()) {
-            pause(1_500)
-            check(driver.probe()) { "no connectivity after restart" }
-        }
+        requireProbe()
         established()
+        if (serverId == null) failedOverTo = null
         true
     } catch (e: CancellationException) {
         throw e
@@ -262,11 +347,39 @@ class SessionController(
         false
     }
 
+    private suspend fun probe(): Boolean {
+        val ok = driver.probe()
+        // The probe blocks; this operation may have been replaced meanwhile.
+        currentCoroutineContext().ensureActive()
+        return ok
+    }
+
+    /** CONNECTED is only ever reported after a request really went through. */
+    private suspend fun requireProbe() {
+        if (probe()) return
+        pause(1_500)
+        check(probe()) { "no connectivity through the server" }
+    }
+
     private suspend fun startAttempt(serverId: Long?, directDns: String) {
         currentCoroutineContext().ensureActive()
         driver.stopEngine()
-        driver.startEngine(serverId, directDns) { machine.dispatch(ConnectionEvent.EngineStarted) }
+        // The native call cannot be interrupted, so it runs aside and is given up on after a time limit.
+        val operation = currentCoroutineContext().job
+        val call = scope.async {
+            runCatching {
+                // Replaced before this thread was scheduled: a stop must not be followed by a new engine.
+                if (!operation.isActive) throw EngineStartAbortedException()
+                driver.startEngine(serverId, directDns) { machine.dispatch(ConnectionEvent.EngineStarted) }
+            }
+        }
+        val result = withContext(NonCancellable) { withTimeoutOrNull(startTimeoutMs) { call.await() } }
+        if (result == null) {
+            driver.stopEngine()
+            throw IllegalStateException("The VPN engine did not start in time")
+        }
         currentCoroutineContext().ensureActive()
+        result.getOrThrow()
     }
 
     private fun established() {
@@ -277,6 +390,7 @@ class SessionController(
     }
 
     private fun enterBlocked(failure: SessionFailure, cause: Throwable?) {
+        if (destroyed) return
         driver.stopEngine()
         blocking = driver.holdTunnel()
         listener.onFailure(failure, cause, blocking)
@@ -292,12 +406,15 @@ class SessionController(
     private suspend fun awaitNetwork() {
         var status = driver.network()
         if (status == NetworkStatus.AVAILABLE) return
+        var pollMs = 1_000L
         while (status != NetworkStatus.AVAILABLE) {
             if (waiting != status) {
                 waiting = status
                 publish()
             }
-            pause(1_000)
+            pause(pollMs)
+            // Long offline periods are polled less often, to save battery.
+            pollMs = minOf(pollMs * 2, 5_000L)
             status = driver.network()
         }
         waiting = null
@@ -306,8 +423,8 @@ class SessionController(
     }
 
     private fun shutDown() {
-        driver.stopEngine()
-        driver.releaseTunnel()
+        runCatching { driver.stopEngine() }
+        runCatching { driver.releaseTunnel() }
         blocking = false
         protectedSession = false
         waiting = null
@@ -323,5 +440,14 @@ class SessionController(
         if (!restarted) listener.onEnded()
     }
 
-    private fun publish() = listener.onStatus(SessionStatus(machine.state.value, blocking, waiting))
+    private fun publish() {
+        if (!destroyed) listener.onStatus(SessionStatus(machine.state.value, blocking, waiting))
+    }
+
+    private companion object {
+        const val FLAP_WINDOW_MS = 5 * 60_000L
+        const val FLAP_FREE = 3
+        const val FLAP_STEP_MS = 5_000L
+        const val FLAP_MAX_MS = 60_000L
+    }
 }

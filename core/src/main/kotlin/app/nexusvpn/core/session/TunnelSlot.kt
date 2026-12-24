@@ -16,6 +16,10 @@ class TunnelSlot<T : Closeable> {
     val isOpen: Boolean
         @Synchronized get() = current != null
 
+    /** Changes whenever an engine session starts or ends; a health result is only valid within one. */
+    val generation: Long
+        @Synchronized get() = epoch
+
     /** Starts a new engine session and makes every older token stale. */
     @Synchronized
     fun newSession(): Long = ++epoch

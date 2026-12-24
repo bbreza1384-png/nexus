@@ -22,6 +22,7 @@ import app.nexusvpn.engine.AutoConnector
 import app.nexusvpn.engine.ConnectionClock
 import app.nexusvpn.engine.EngineBridge
 import app.nexusvpn.engine.migrateLegacyInput
+import app.nexusvpn.engine.persistentJournal
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
@@ -44,6 +45,7 @@ val appModule = module {
     single<Logger> { AndroidLogger() }
     single<NexusDatabase> { DatabaseFactory.create(androidContext()) }
     single { ConnectionStateMachine() }
+    single { persistentJournal(androidContext()) }
     single { EngineBridge(get()) }
     single(createdAtStart = true) { ConnectionClock(get()) }
     single { ProfileRepository(get(), androidContext()) }

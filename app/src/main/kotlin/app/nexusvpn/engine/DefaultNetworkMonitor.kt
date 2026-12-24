@@ -24,6 +24,7 @@ class DefaultNetworkMonitor(
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var listener: InterfaceUpdateListener? = null
     private var lastName: String? = null
+    private var lastNetwork: Network? = null
     private var lastIndex: Int = -2
     private var lastExpensive: Boolean = false
 
@@ -32,6 +33,7 @@ class DefaultNetworkMonitor(
         stop()
         listener = l
         lastName = null
+        lastNetwork = null
         lastIndex = -2
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -71,6 +73,7 @@ class DefaultNetworkMonitor(
         if (best == null) {
             if (lastIndex != -1) {
                 lastName = null
+                lastNetwork = null
                 lastIndex = -1
                 runCatching { service.setUnderlyingNetworks(null) }
                 l.updateDefaultInterface("", -1, false, false)
@@ -82,7 +85,9 @@ class DefaultNetworkMonitor(
         val index = runCatching { java.net.NetworkInterface.getByName(name)?.index }.getOrNull() ?: 0
         val caps = cm.getNetworkCapabilities(best)
         val expensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
-        if (name == lastName && index == lastIndex && expensive == lastExpensive) return
+        // Two Wi-Fi networks share the interface name and index, so the network itself is compared too.
+        if (best == lastNetwork && name == lastName && index == lastIndex && expensive == lastExpensive) return
+        lastNetwork = best
         lastName = name
         lastIndex = index
         lastExpensive = expensive

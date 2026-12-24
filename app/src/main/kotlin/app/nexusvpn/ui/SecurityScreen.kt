@@ -34,12 +34,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import app.nexusvpn.R
 import app.nexusvpn.core.config.SplitMode
+import app.nexusvpn.core.diagnostics.EventJournal
 import app.nexusvpn.core.security.SecurityEvaluator
 import app.nexusvpn.core.security.SecurityInput
 import app.nexusvpn.core.security.SecurityState
@@ -51,6 +54,7 @@ import app.nexusvpn.design.NexusCard
 import app.nexusvpn.design.NexusIcon
 import app.nexusvpn.design.NexusIcons
 import app.nexusvpn.engine.EngineBridge
+import app.nexusvpn.engine.diagnosticsReport
 import app.nexusvpn.engine.IpCheck
 import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.SubscriptionStore
@@ -154,6 +158,7 @@ fun SecurityScreen(onBack: () -> Unit) {
                 }
             }
             item { DiagnosticsCard() }
+            item { EngineReportCard(bridge) }
         }
         summary?.let {
             item {
@@ -166,6 +171,34 @@ fun SecurityScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Recent engine events, already redacted; shown so the user sees exactly what copying would share. */
+@Composable
+private fun EngineReportCard(bridge: EngineBridge) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val journal: EventJournal = koinInject()
+    val state by bridge.machine.state.collectAsState()
+    var copied by remember { mutableStateOf(false) }
+    val report = remember(state, copied) { diagnosticsReport(context, bridge, journal) }
+    NexusCard(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.report_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            report.trimEnd().lines().takeLast(12).joinToString("\n"),
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+        NexusButton(
+            text = stringResource(if (copied) R.string.report_copied else R.string.report_copy),
+            onClick = {
+                clipboard.setText(AnnotatedString(report))
+                copied = true
+            },
+            icon = NexusIcons.Check,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

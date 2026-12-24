@@ -17,4 +17,8 @@
     <string name="kill_step_3">۳. گزینهٔ Block connections without VPN را روشن کنید.</string>
     <string name="kill_app_limits">NEXUS هنگام اتصال مجدد رابط VPN را روی ترافیک بسته نگه می‌دارد، اما اگر اندروید برنامه را متوقف کند یا موتور کرش کند این کار ممکن نیست. فقط گام ۳ این حالت‌ها را پوشش می‌دهد. با روشن بودن آن، برنامه‌هایی که با تقسیم تونل بیرون از VPN مانده‌اند ممکن است اینترنت نداشته باشند.</string>
     <string name="kill_close">بستن</string>
+    <string name="err_crash_loop">موتور VPN چند بار پشت‌سرهم کرش کرد و دوباره اجرا نشد. ترافیک مسدود است. «تلاش دوباره» یا «قطع اتصال» را بزنید.</string>
+    <string name="report_title">رویدادهای موتور</string>
+    <string name="report_copy">کپی گزارش</string>
+    <string name="report_copied">کپی شد</string>
 </resources>

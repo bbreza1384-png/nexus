@@ -17,4 +17,8 @@
     <string name="kill_step_3">3. Turn on Block connections without VPN.</string>
     <string name="kill_app_limits">NEXUS keeps the VPN interface closed to traffic while it reconnects, but it cannot do that if Android stops the app or the engine crashes. Only step 3 covers those cases. With it on, apps left outside the VPN by split tunneling may lose internet access.</string>
     <string name="kill_close">Close</string>
+    <string name="err_crash_loop">The VPN engine crashed repeatedly, so it was not restarted. Traffic is blocked. Tap Retry or Disconnect.</string>
+    <string name="report_title">Engine events</string>
+    <string name="report_copy">Copy report</string>
+    <string name="report_copied">Copied</string>
 </resources>

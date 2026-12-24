@@ -31,6 +31,10 @@ import app.nexusvpn.core.config.AppSettings
 import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.core.config.SplitMode
 import app.nexusvpn.core.d
+import app.nexusvpn.core.diagnostics.EventJournal
+import app.nexusvpn.core.diagnostics.FailureKind
+import app.nexusvpn.core.session.CrashLoopGuard
+import app.nexusvpn.core.session.EngineSlot
 import app.nexusvpn.core.e
 import app.nexusvpn.core.health.HealthSchedule
 import app.nexusvpn.core.health.HealthTracker
@@ -53,6 +57,7 @@ import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -81,6 +86,22 @@ class NexusVpnService : VpnService() {
         private const val CHANNEL_ID = "vpn_status"
         private const val NOTIFICATION_ID = 1
         private val setupDone = AtomicBoolean(false)
+
+        /** One engine per process, whichever service instance started it. */
+        private val engines = EngineSlot<Engine>(close = Engine::close)
+    }
+
+    /** One libbox instance. */
+    private class Engine(private val server: CommandServer, val platform: NexusPlatform, private val logger: Logger) {
+        fun start() = server.start()
+
+        fun load(config: String) = server.startOrReloadService(config, OverrideOptions())
+
+        fun close() {
+            runCatching { server.closeService() }.onFailure { logger.w(TAG, "closeService: ${it.message}") }
+            runCatching { server.close() }.onFailure { logger.w(TAG, "close: ${it.message}") }
+            runCatching { platform.stopMonitor() }
+        }
     }
 
     private val bridge: EngineBridge by inject()
@@ -88,8 +109,17 @@ class NexusVpnService : VpnService() {
     private val settingsStore: SettingsStore by inject()
     private val probes: ProbeStore by inject()
     private val logger: Logger by inject()
+    private val journal: EventJournal by inject()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val guard by lazy { CrashLoopGuard(FileGuardStorage(this)) }
+
+    // Nothing in this scope may take the process down: that would drop the VPN interface.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, t ->
+            logger.e(TAG, "background task failed", t)
+            journal.record("internal_error", t.javaClass.simpleName)
+        },
+    )
     private val nudge = Channel<Unit>(Channel.CONFLATED)
 
     /** The only owner of the VPN interface. */
@@ -97,17 +127,11 @@ class NexusVpnService : VpnService() {
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** One libbox instance. Its fields are guarded by [engineGuard]. */
-    private class Engine(val server: CommandServer, val platform: NexusPlatform) {
-        var starting = true
-    }
-
-    private val engineGuard = Any()
-    private var engine: Engine? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile private var applied: Pair<Long?, AppSettings>? = null
     @Volatile private var lastStartId = 0
+    @Volatile private var lastState: ConnectionState? = null
 
     /** What the tunnel is built from; UI-only settings do not count. */
     private fun wanted(): Pair<Long?, AppSettings> = repo.selectedId() to
@@ -134,6 +158,7 @@ class NexusVpnService : VpnService() {
             if (!tunnel.isCurrent(token)) return
             // The engine gave up on its own. This is a failure, not a user disconnect: keep the tunnel.
             logger.w(TAG, "engine asked to stop")
+            journal.record("engine_stopped_unexpectedly")
             controller.connectionLost()
         }
 
@@ -148,6 +173,8 @@ class NexusVpnService : VpnService() {
 
     private val driver = object : TunnelDriver {
         override fun startEngine(serverId: Long?, directDns: String, prepared: () -> Unit) {
+            // A stop made while the configuration is being prepared must cancel this start.
+            val ticket = engines.ticket()
             applied = wanted()
             val id = serverId ?: repo.selectedId()
             bridge.setActive(id)
@@ -159,36 +186,38 @@ class NexusVpnService : VpnService() {
             ensureLibboxSetup()
             Libbox.checkConfig(config)
 
-            val token = tunnel.newSession()
-            val p = NexusPlatform(this@NexusVpnService, token, logger) { nudge.trySend(Unit) }
-            val srv = Libbox.newCommandServer(EngineHandler(token), p)
-            val started = Engine(srv, p)
-            synchronized(engineGuard) { engine = started }
-            try {
-                srv.start()
-                prepared()
-                srv.startOrReloadService(config, OverrideOptions())
-                bridge.setFacts(ConfigInspector.inspect(config, generated = (resolved as? Resolution.Ok)?.summary != "sing-box JSON configuration"))
-            } finally {
-                // stopEngine() ran while the engine was coming up and left the closing to this thread.
-                val abandoned = synchronized(engineGuard) {
-                    started.starting = false
-                    engine !== started
-                }
-                if (abandoned) closeEngine(started)
-            }
+            var token = 0L
+            guard.engineStarting()
+            engines.start(
+                create = {
+                    token = tunnel.newSession()
+                    // False once the service is destroyed: no engine may be created after that.
+                    check(tunnel.isCurrent(token)) { "The VPN service is closing" }
+                    val platform = NexusPlatform(this@NexusVpnService, token, logger) { nudge.trySend(Unit) }
+                    Engine(Libbox.newCommandServer(EngineHandler(token), platform), platform, logger)
+                },
+                run = { engine ->
+                    engine.start()
+                    prepared()
+                    check(tunnel.isCurrent(token)) { "The VPN engine start was cancelled" }
+                    engine.load(config)
+                    if (tunnel.isCurrent(token)) {
+                        val generated = resolved.summary != "sing-box JSON configuration"
+                        bridge.setFacts(ConfigInspector.inspect(config, generated))
+                    }
+                },
+                requested = ticket,
+            )
         }
 
         override fun stopEngine() {
             // Invalidate first: callbacks made while closing must not act on the session.
             tunnel.endSession()
             bridge.setFacts(null)
-            val idle = synchronized(engineGuard) {
-                val current = engine
-                engine = null
-                current?.takeUnless { it.starting }
-            }
-            idle?.let { closeEngine(it) }
+            // Closing is native and can take long; the main thread (onDestroy) must not wait for it.
+            engines.stop(async = Looper.myLooper() == Looper.getMainLooper())
+            // Cleared only after the close returned, so a crash inside it is still noticed.
+            guard.engineStopped()
         }
 
         override fun holdTunnel(): Boolean = tunnel.hold { establishBlockingTunnel() }
@@ -201,6 +230,8 @@ class NexusVpnService : VpnService() {
         override fun probe(): Boolean = healthCheck()
 
         override fun network(): NetworkStatus = networkStatus()
+
+        override fun selection(): Long? = repo.selectedId()
 
         override fun failoverCandidates(): List<Long> {
             val original = repo.selectedId() ?: return emptyList()
@@ -215,6 +246,10 @@ class NexusVpnService : VpnService() {
         override fun onStatus(status: SessionStatus) {
             bridge.setStatus(status.blocking, status.waiting)
             publishSystemProtection()
+            if (status.state != lastState) {
+                lastState = status.state
+                journal.record("state", status.state.name + if (status.blocking) " blocking" else "")
+            }
             val over = status.state == ConnectionState.DISCONNECTED ||
                 (status.state == ConnectionState.ERROR && !status.blocking)
             if (!over) showForeground(textFor(status))
@@ -223,8 +258,11 @@ class NexusVpnService : VpnService() {
         override fun onFailure(failure: SessionFailure, cause: Throwable?, blocking: Boolean) {
             val detail = cause?.let { Redactor.redact(it.message ?: it.javaClass.simpleName) }
             logger.e(TAG, "session failed: $failure $detail, blocking=$blocking", cause)
+            val kind = FailureKind.of(cause)
+            journal.record("session_failed", "$failure $kind ${detail.orEmpty()}")
             bridge.setError(
                 when {
+                    kind == FailureKind.CRASH_LOOP -> getString(R.string.err_crash_loop)
                     failure == SessionFailure.RECOVERY_FAILED -> getString(R.string.err_reconnect_failed)
                     else -> detail ?: getString(R.string.err_reconnect_failed)
                 },
@@ -233,6 +271,11 @@ class NexusVpnService : VpnService() {
 
         override fun onAttemptFailed(cause: Throwable) {
             logger.w(TAG, "connection attempt failed: ${cause.message}")
+            journal.record("attempt_failed", "${FailureKind.of(cause)} ${cause.message.orEmpty()}")
+        }
+
+        override fun onFlapping(delayMs: Long) {
+            journal.record("unstable_connection", "waiting ${delayMs / 1000}s")
         }
 
         override fun onEnded() {
@@ -267,28 +310,50 @@ class NexusVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        val state = bridge.machine.state.value
         when (intent?.action) {
             // null: Android restarted the killed service. SERVICE_INTERFACE: Always-on VPN.
-            null, SERVICE_INTERFACE -> start(StartOrigin.SYSTEM)
-            ACTION_START -> start(StartOrigin.USER)
-            ACTION_STOP -> controller.stop()
-            ACTION_RETRY -> {
-                controller.retry()
-                if (bridge.machine.state.value == ConnectionState.DISCONNECTED) stopSelfResult(startId)
+            null, SERVICE_INTERFACE -> startBySystem()
+            ACTION_START -> {
+                if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR) guard.reset()
+                start(StartOrigin.USER)
             }
-            else -> if (bridge.machine.state.value == ConnectionState.DISCONNECTED) stopSelfResult(startId)
+            ACTION_STOP -> {
+                journal.record("user_stop")
+                controller.stop()
+            }
+            ACTION_RETRY -> {
+                if (state == ConnectionState.ERROR) guard.reset()
+                controller.retry()
+                if (state == ConnectionState.DISCONNECTED) stopSelfResult(startId)
+            }
+            else -> if (state == ConnectionState.DISCONNECTED) stopSelfResult(startId)
         }
         return if (intent?.action == ACTION_STOP) START_NOT_STICKY else START_STICKY
     }
 
-    private fun start(origin: StartOrigin) {
+    private fun startBySystem() {
+        // While this process already runs a session, the marker belongs to that session, not to a dead one.
+        val report = if (bridge.machine.state.value == ConnectionState.DISCONNECTED) guard.onSystemStart() else null
+        if (report?.previousEngineLost == true) journal.record("process_lost_with_engine_running")
+        if (report?.crashLoop == true) journal.record("crash_loop", "engine start held back")
+        start(StartOrigin.SYSTEM, holdOnly = report?.crashLoop == true)
+    }
+
+    private fun start(origin: StartOrigin, holdOnly: Boolean = false) {
         // Must happen right away for every start command, accepted or not.
-        showForeground(getString(R.string.notif_starting))
-        if (!controller.start(origin)) logger.w(TAG, "start ignored in state ${bridge.machine.state.value}")
+        if (!showForeground(getString(R.string.notif_starting))) {
+            // Android refused the foreground service (for example, the VPN permission is gone).
+            stopSelf()
+            return
+        }
+        journal.record("start_requested", origin.name)
+        if (!controller.start(origin, holdOnly)) logger.w(TAG, "start ignored in state ${bridge.machine.state.value}")
     }
 
     override fun onRevoke() {
         logger.w(TAG, "VPN permission revoked by the system or another VPN app")
+        journal.record("vpn_permission_revoked")
         controller.stop()
     }
 
@@ -297,6 +362,8 @@ class NexusVpnService : VpnService() {
         controller.destroy()
         // No late engine callback may open a new interface from here on.
         tunnel.seal()
+        // Catches an engine whose creation overlapped the teardown above.
+        engines.stop(async = true)
         networkCallback?.let { cb ->
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) }
         }
@@ -316,12 +383,6 @@ class NexusVpnService : VpnService() {
             SplitMode.EXCLUDE -> s.copy(splitPackages = s.splitPackages - packageName)
             SplitMode.OFF -> s
         }
-    }
-
-    private fun closeEngine(e: Engine) {
-        runCatching { e.server.closeService() }.onFailure { logger.w(TAG, "closeService: ${it.message}") }
-        runCatching { e.server.close() }.onFailure { logger.w(TAG, "close: ${it.message}") }
-        runCatching { e.platform.stopMonitor() }
     }
 
     private fun ensureLibboxSetup() {
@@ -369,15 +430,17 @@ class NexusVpnService : VpnService() {
                     delay(1_500)
                     // Settings cannot be edited with the screen off, so the files are not read then.
                     if (!power.isInteractive || applied == null) continue
-                    val now = wanted()
+                    // A failed read (storage) must not end the watcher.
+                    val now = runCatching { wanted() }.getOrNull() ?: continue
                     // Stable for two ticks, so typing in a rules field does not restart on every key.
                     if (now != applied && now == seen) {
-                        if (bridge.machine.state.value == ConnectionState.CONNECTED) controller.connectionLost()
+                        if (bridge.machine.state.value == ConnectionState.CONNECTED) controller.connectionLost(rebuild = true)
                         else if (controller.blocking) controller.retry()
                     }
                     seen = now
                 }
             }
+            var generation = tunnel.generation
             while (isActive) {
                 val wait = HealthSchedule.delayMs(tracker.consecutiveFailures, power.isInteractive)
                 val nudged = withTimeoutOrNull(wait) {
@@ -386,13 +449,26 @@ class NexusVpnService : VpnService() {
                 } ?: false
                 if (nudged) delay(3_000)
                 publishSystemProtection()
+                // Failures counted against an earlier engine say nothing about this one.
+                if (generation != tunnel.generation) {
+                    generation = tunnel.generation
+                    tracker.record(true)
+                }
                 if (bridge.machine.state.value != ConnectionState.CONNECTED) {
                     tracker.record(true)
                     continue
                 }
                 val ok = healthCheck()
-                if (!ok) logger.w(TAG, "health check failed (${tracker.consecutiveFailures + 1})")
-                if (tracker.record(ok)) controller.connectionLost()
+                // The engine was replaced while the request was running.
+                if (generation != tunnel.generation) continue
+                if (!ok) {
+                    logger.w(TAG, "health check failed (${tracker.consecutiveFailures + 1})")
+                    journal.record("health_check_failed", "${tracker.consecutiveFailures + 1}")
+                }
+                if (tracker.record(ok)) {
+                    journal.record("tunnel_stalled")
+                    controller.connectionLost()
+                }
             }
         }
     }
@@ -400,7 +476,7 @@ class NexusVpnService : VpnService() {
     /** A blocked session has no engine watching the network, so the service watches too. */
     private fun watchNetworks() {
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = controller.retry()
+            override fun onAvailable(network: Network) = controller.retry(byUser = false)
         }
         val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, cb) }
@@ -417,6 +493,9 @@ class NexusVpnService : VpnService() {
         c.connectTimeout = 5_000
         c.readTimeout = 5_000
         c.instanceFollowRedirects = false
+        // A kept-alive connection from before the tunnel could answer without going through it.
+        c.useCaches = false
+        c.setRequestProperty("Connection", "close")
         val code = c.responseCode
         c.disconnect()
         code == 204 || code == 200
@@ -450,6 +529,8 @@ class NexusVpnService : VpnService() {
     /** Called by libbox (through [NexusPlatform]) when the sing-box tun inbound starts. */
     fun openTun(options: TunOptions, token: Long): Int {
         if (prepare(this) != null) throw IllegalStateException("VPN permission is not granted")
+        // Without routes the interface would be up while all traffic goes around it.
+        if (!options.getAutoRoute()) throw IllegalStateException("The configuration does not route device traffic")
         val builder = Builder()
             .setSession(getString(R.string.app_name))
             .setMtu(options.getMTU())
@@ -466,54 +547,52 @@ class NexusVpnService : VpnService() {
             builder.addAddress(p.address(), p.prefix())
         }
 
-        if (options.getAutoRoute()) {
-            val dns = options.getDNSServerAddress()
-            while (dns.hasNext()) builder.addDnsServer(dns.next())
+        val dns = options.getDNSServerAddress()
+        while (dns.hasNext()) builder.addDnsServer(dns.next())
 
-            val r4 = options.getInet4RouteAddress()
-            if (r4.hasNext()) {
-                while (r4.hasNext()) {
-                    val p = r4.next()
-                    builder.addRoute(p.address(), p.prefix())
-                }
-            } else if (options.getInet4Address().hasNext()) {
-                builder.addRoute("0.0.0.0", 0)
+        val r4 = options.getInet4RouteAddress()
+        if (r4.hasNext()) {
+            while (r4.hasNext()) {
+                val p = r4.next()
+                builder.addRoute(p.address(), p.prefix())
             }
-            val r6 = options.getInet6RouteAddress()
-            if (r6.hasNext()) {
-                while (r6.hasNext()) {
-                    val p = r6.next()
-                    builder.addRoute(p.address(), p.prefix())
-                }
-            } else if (options.getInet6Address().hasNext()) {
-                builder.addRoute("::", 0)
+        } else if (options.getInet4Address().hasNext()) {
+            builder.addRoute("0.0.0.0", 0)
+        }
+        val r6 = options.getInet6RouteAddress()
+        if (r6.hasNext()) {
+            while (r6.hasNext()) {
+                val p = r6.next()
+                builder.addRoute(p.address(), p.prefix())
             }
+        } else if (options.getInet6Address().hasNext()) {
+            builder.addRoute("::", 0)
+        }
 
-            if (Build.VERSION.SDK_INT >= 33) {
-                val x4 = options.getInet4RouteExcludeAddress()
-                while (x4.hasNext()) {
-                    val p = x4.next()
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(p.address()), p.prefix()))
-                }
-                val x6 = options.getInet6RouteExcludeAddress()
-                while (x6.hasNext()) {
-                    val p = x6.next()
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(p.address()), p.prefix()))
-                }
+        if (Build.VERSION.SDK_INT >= 33) {
+            val x4 = options.getInet4RouteExcludeAddress()
+            while (x4.hasNext()) {
+                val p = x4.next()
+                builder.excludeRoute(IpPrefix(InetAddress.getByName(p.address()), p.prefix()))
             }
+            val x6 = options.getInet6RouteExcludeAddress()
+            while (x6.hasNext()) {
+                val p = x6.next()
+                builder.excludeRoute(IpPrefix(InetAddress.getByName(p.address()), p.prefix()))
+            }
+        }
 
-            val include = options.getIncludePackage()
-            while (include.hasNext()) {
-                val pkg = include.next()
-                runCatching { builder.addAllowedApplication(pkg) }
-                    .onFailure { logger.w(TAG, "allowed app not found: $pkg") }
-            }
-            val exclude = options.getExcludePackage()
-            while (exclude.hasNext()) {
-                val pkg = exclude.next()
-                runCatching { builder.addDisallowedApplication(pkg) }
-                    .onFailure { logger.w(TAG, "disallowed app not found: $pkg") }
-            }
+        val include = options.getIncludePackage()
+        while (include.hasNext()) {
+            val pkg = include.next()
+            runCatching { builder.addAllowedApplication(pkg) }
+                .onFailure { logger.w(TAG, "allowed app not found: $pkg") }
+        }
+        val exclude = options.getExcludePackage()
+        while (exclude.hasNext()) {
+            val pkg = exclude.next()
+            runCatching { builder.addDisallowedApplication(pkg) }
+                .onFailure { logger.w(TAG, "disallowed app not found: $pkg") }
         }
 
         // The new interface replaces the previous one before the slot closes the old descriptor.
@@ -521,7 +600,7 @@ class NexusVpnService : VpnService() {
             builder.establish()
                 ?: throw IllegalStateException("The system refused to create the VPN interface (permission revoked?)")
         }
-        synchronized(engineGuard) { engine }?.platform?.applyUnderlyingNetwork()
+        engines.current()?.platform?.applyUnderlyingNetwork()
         return pfd.fd
     }
 
@@ -571,7 +650,15 @@ class NexusVpnService : VpnService() {
         },
     )
 
-    private fun showForeground(text: String) {
+    /** False when Android refused; a background update must never crash the process for that. */
+    private fun showForeground(text: String): Boolean = runCatching { postForeground(text) }
+        .onFailure {
+            logger.w(TAG, "foreground notification refused: ${it.message}")
+            journal.record("foreground_refused", it.javaClass.simpleName)
+        }
+        .isSuccess
+
+    private fun postForeground(text: String) {
         val nm = NotificationManagerCompat.from(this)
         nm.createNotificationChannel(
             NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)

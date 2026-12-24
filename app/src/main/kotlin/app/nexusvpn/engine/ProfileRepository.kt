@@ -3,9 +3,9 @@ package app.nexusvpn.engine
 import android.content.Context
 import app.nexusvpn.core.config.AppSettings
 import app.nexusvpn.core.config.ConfigSanitizer
+import app.nexusvpn.core.config.ConfigValidator
 import app.nexusvpn.core.config.ImportItem
 import app.nexusvpn.core.config.ImportReader
-import app.nexusvpn.core.config.JsonReader
 import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.ShareLink
@@ -16,6 +16,8 @@ import java.io.File
 
 /** Stored servers. The proxy credentials are encrypted with a Keystore key before they touch the database. */
 class ProfileRepository(private val db: NexusDatabase, context: Context) {
+
+    private val ownPackage = context.packageName
 
     data class Item(
         val id: Long,
@@ -247,13 +249,13 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
             return Resolution.Error("The saved server could not be decrypted. Remove it and import it again.")
         }
         if (row.protocol == "json") {
-            val safe = runCatching { ConfigSanitizer.sanitize(plain) }.getOrNull()
+            val safe = runCatching { ConfigSanitizer.sanitize(plain, ownPackage) }.getOrNull()
                 ?: return Resolution.Error("The saved server is damaged. Remove it and import it again.")
-            val inbounds = runCatching { (JsonReader.parse(safe) as Map<*, *>)["inbounds"] as? List<*> }.getOrNull()
-            return if (inbounds.orEmpty().any { (it as? Map<*, *>)?.get("type") == "tun" }) {
+            val problem = ConfigValidator.problem(safe)
+            return if (problem == null) {
                 Resolution.Ok(safe, "sing-box JSON configuration", emptyList())
             } else {
-                Resolution.Error("This configuration has no tun inbound, so it cannot carry device traffic.")
+                Resolution.Error(problem)
             }
         }
         val stored = StoredProfile.decode(plain)
