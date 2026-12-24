@@ -16,8 +16,19 @@ android {
         // libbox is built for arm64 only (see .github/workflows/libbox3.yml)
         ndk { abiFilters += listOf("arm64-v8a") }
     }
+    // Release signing comes from the environment; no key is stored in the repository.
+    val keystore = System.getenv("NEXUS_KEYSTORE")
+    signingConfigs {
+        if (!keystore.isNullOrBlank()) create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("NEXUS_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("NEXUS_KEY_ALIAS")
+            keyPassword = System.getenv("NEXUS_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
