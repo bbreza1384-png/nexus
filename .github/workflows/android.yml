@@ -25,7 +25,7 @@ jobs:
       - name: Unit tests and debug APK
         run: |
           set -o pipefail
-          gradle --no-daemon :core:test :app:assembleDebug 2>&1 | tee build.log
+          gradle --no-daemon :core:test :app:testDebugUnitTest :data:testDebugUnitTest :data:verifySqlDelightMigration :app:assembleDebug 2>&1 | tee build.log
       - name: Error summary
         if: failure()
         run: |
