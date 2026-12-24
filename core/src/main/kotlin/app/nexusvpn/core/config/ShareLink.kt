@@ -13,6 +13,8 @@ object ShareLink {
             "vless" -> {
                 val q = linkedMapOf("encryption" to "none")
                 outbound["flow"]?.let { q["flow"] = it.toString() }
+                val encoding = outbound["packet_encoding"]?.toString()
+                if (encoding != "xudp") q["packetEncoding"] = encoding ?: "none"
                 tlsQuery(outbound, q)
                 transportQuery(outbound, q)
                 "vless://" + encode(str(outbound, "uuid")) + "@" + address + query(q) + fragment
@@ -72,6 +74,7 @@ object ShareLink {
         q["sni"]?.let { json["sni"] = it }
         q["alpn"]?.let { json["alpn"] = it }
         q["fp"]?.let { json["fp"] = it }
+        q["allowInsecure"]?.let { json["allowInsecure"] = it }
         q["host"]?.let { json["host"] = it }
         (q["serviceName"] ?: q["path"])?.let { json["path"] = it }
         return "vmess://" + base64(MiniJson.write(json))

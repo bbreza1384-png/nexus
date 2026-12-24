@@ -72,7 +72,7 @@ internal fun failureMessage(context: Context, f: SubscriptionRepository.Outcome.
     SubscriptionRepository.Reason.BAD_URL -> context.getString(R.string.sub_err_url)
     SubscriptionRepository.Reason.HTTP_NOT_ALLOWED -> context.getString(R.string.sub_http_blocked)
     SubscriptionRepository.Reason.NETWORK -> context.getString(R.string.sub_err_network, f.detail ?: "?")
-    SubscriptionRepository.Reason.EMPTY -> context.getString(R.string.sub_err_empty)
+    SubscriptionRepository.Reason.EMPTY -> listOfNotNull(context.getString(R.string.sub_err_empty), f.detail).joinToString("\n")
 }
 
 @Composable
@@ -98,7 +98,8 @@ fun SubscriptionsScreen() {
     fun show(outcome: SubscriptionRepository.Outcome) {
         when (outcome) {
             is SubscriptionRepository.Outcome.Done -> {
-                message = context.getString(R.string.sub_result, outcome.added, outcome.duplicates, outcome.skipped)
+                val summary = context.getString(R.string.sub_result, outcome.added, outcome.duplicates, outcome.skipped)
+                message = (listOf(summary) + outcome.warnings.take(3)).joinToString("\n")
                 messageIsError = false
             }
             is SubscriptionRepository.Outcome.Failed -> {

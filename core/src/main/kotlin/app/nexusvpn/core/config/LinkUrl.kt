@@ -12,12 +12,26 @@ internal data class LinkUrl(
 )
 
 internal object LinkUrlParser {
+    private val USER_INFO_END = Regex("""@(\[[0-9a-fA-F:.%]+\]|[^@/?#:\[\]\s]+):\d{1,5}(?=[/?#]|$)""")
+
     fun parse(link: String): LinkUrl? {
         val s = link.trim().replace("&amp;", "&")
         val schemeEnd = s.indexOf("://")
         if (schemeEnd <= 0) return null
         val scheme = s.substring(0, schemeEnd).lowercase()
         var rest = s.substring(schemeEnd + 3)
+        // A password may contain an unencoded '/', '?' or '#'. When the part before the first of those is not
+        // a valid address, the user info ends at the first '@' that is followed by host:port.
+        var looseUserInfo: String? = null
+        val cut = rest.indexOfAny(charArrayOf('/', '?', '#'))
+        val authority = if (cut < 0) rest else rest.substring(0, cut)
+        if ('@' !in authority && splitHostPort(authority)?.second == null) {
+            val match = USER_INFO_END.find(rest)
+            if (match != null) {
+                looseUserInfo = rest.substring(0, match.range.first)
+                rest = rest.substring(match.range.first + 1)
+            }
+        }
         var fragment: String? = null
         val hash = rest.indexOf('#')
         if (hash >= 0) {
@@ -33,7 +47,7 @@ internal object LinkUrlParser {
         val slash = rest.indexOf('/')
         if (slash >= 0) rest = rest.substring(0, slash)
         val at = rest.lastIndexOf('@')
-        val userInfo = if (at >= 0) rest.substring(0, at) else null
+        val userInfo = if (at >= 0) rest.substring(0, at) else looseUserInfo
         val hostPort = if (at >= 0) rest.substring(at + 1) else rest
         val (host, port) = splitHostPort(hostPort) ?: return null
         return LinkUrl(scheme, userInfo, host, port, parseQuery(queryString), fragment)

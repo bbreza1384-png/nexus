@@ -2,15 +2,13 @@ package app.nexusvpn.engine
 
 import android.content.Context
 import app.nexusvpn.core.config.AppSettings
-import app.nexusvpn.core.config.Fingerprint
 import app.nexusvpn.core.config.ImportItem
-import app.nexusvpn.core.config.JsonReader
-import app.nexusvpn.core.config.LinkImport
-import app.nexusvpn.core.config.MiniJson
+import app.nexusvpn.core.config.ImportReader
 import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.ShareLink
 import app.nexusvpn.core.config.SingBoxConfigBuilder
+import app.nexusvpn.core.config.StoredProfile
 import app.nexusvpn.data.db.NexusDatabase
 import java.io.File
 
@@ -26,7 +24,12 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val favorite: Boolean,
     )
 
-    data class ImportReport(val added: Int, val duplicates: Int, val failed: List<String>)
+    data class ImportReport(
+        val added: Int,
+        val duplicates: Int,
+        val failed: List<String>,
+        val warnings: List<String> = emptyList(),
+    )
 
     private val selectedFile = File(context.noBackupFilesDir, "selected_profile.txt")
 
@@ -66,8 +69,9 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull() ?: return null
         val plain = runCatching { SecretBox.decrypt(row.configEncrypted) }.getOrNull() ?: return null
         if (row.protocol == "json") return plain
-        val outbound = runCatching { JsonReader.parse(plain) }.getOrNull() as? Map<*, *> ?: return null
-        return ShareLink.of(row.name, outbound)
+        val stored = StoredProfile.decode(plain) ?: return null
+        // A share link can only describe a single outbound.
+        return if (stored.isSimple) ShareLink.of(row.name, stored.outbound) else null
     }
 
     data class SecuritySummary(val total: Int, val noCertificateCheck: List<String>, val unencrypted: List<String>, val unchecked: Int)
@@ -79,7 +83,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         var unchecked = 0
         for (row in rows) {
             val outbound = if (row.protocol == "json") null else runCatching {
-                JsonReader.parse(SecretBox.decrypt(row.configEncrypted)) as? Map<*, *>
+                StoredProfile.decode(SecretBox.decrypt(row.configEncrypted))?.outbound
             }.getOrNull()
             if (outbound == null) {
                 unchecked++
@@ -96,7 +100,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     fun outbound(id: Long): Map<*, *>? {
         val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull() ?: return null
         if (row.protocol == "json") return null
-        return runCatching { JsonReader.parse(SecretBox.decrypt(row.configEncrypted)) as? Map<*, *> }.getOrNull()
+        return runCatching { StoredProfile.decode(SecretBox.decrypt(row.configEncrypted))?.outbound }.getOrNull()
     }
 
     fun delete(id: Long) {
@@ -115,42 +119,39 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
 
     /** [group] tags every server of this import, so a subscription can later remove exactly its own servers. */
     fun importText(text: String, group: String? = null): ImportReport {
-        val t = text.trim()
-        if (t.isEmpty()) return ImportReport(0, 0, listOf("Nothing to import"))
-        val report = if (t.startsWith("{")) importJson(t, group) else importLinks(t, group)
-        if (selectedId() == null) list().firstOrNull()?.let { select(it.id) }
-        return report
-    }
-
-    private fun importJson(json: String, group: String?): ImportReport {
-        val ok = try {
-            JsonReader.parse(json) is Map<*, *>
-        } catch (e: IllegalArgumentException) {
-            false
-        }
-        if (!ok) return ImportReport(0, 0, listOf("The JSON is not valid"))
-        val added = insert("sing-box JSON", "json", "-", 0, json, Fingerprint.sha256(json), group)
-        return if (added) ImportReport(1, 0, emptyList()) else ImportReport(0, 1, emptyList())
-    }
-
-    private fun importLinks(text: String, group: String?): ImportReport {
+        val items = ImportReader.read(text)
         var added = 0
         var duplicates = 0
         val failed = mutableListOf<String>()
-        for (item in LinkImport.parseMany(text)) {
+        // The same warning for many servers is shown once, with a count.
+        val warnings = linkedMapOf<String, Int>()
+        for (item in items) {
+            val inserted: Boolean
+            val notes: List<String>
             when (item) {
-                is ImportItem.Failed -> failed += item.label + " → " + item.message
+                is ImportItem.Failed -> {
+                    failed += item.label + " → " + item.message
+                    continue
+                }
                 is ImportItem.Ok -> {
                     val l = item.link
-                    val inserted = insert(
-                        l.name ?: l.server, l.protocol, l.server, l.port,
-                        MiniJson.write(l.outbound), item.fingerprint, group,
-                    )
-                    if (inserted) added++ else duplicates++
+                    inserted = insert(l.name ?: l.server, l.protocol, l.server, l.port, StoredProfile.encode(l), item.fingerprint, group)
+                    notes = l.warnings
+                }
+                is ImportItem.FullConfig -> {
+                    inserted = insert("sing-box JSON", "json", "-", 0, item.json, item.fingerprint, group)
+                    notes = item.warnings
                 }
             }
+            if (inserted) {
+                added++
+                notes.forEach { warnings[it] = (warnings[it] ?: 0) + 1 }
+            } else {
+                duplicates++
+            }
         }
-        return ImportReport(added, duplicates, failed)
+        if (selectedId() == null) list().firstOrNull()?.let { select(it.id) }
+        return ImportReport(added, duplicates, failed, warnings.map { (note, n) -> if (n > 1) "$note (×$n)" else note })
     }
 
     private fun insert(
@@ -173,12 +174,13 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
      * A removed server hands its selection and favorite mark to the new server with the same name.
      */
     fun removeMissing(group: String, body: String) {
-        val text = body.trim()
-        val keep = if (text.startsWith("{")) {
-            setOf(Fingerprint.sha256(text))
-        } else {
-            LinkImport.parseMany(text).filterIsInstance<ImportItem.Ok>().map { it.fingerprint }.toSet()
-        }
+        val keep = ImportReader.read(body).mapNotNull {
+            when (it) {
+                is ImportItem.Ok -> it.fingerprint
+                is ImportItem.FullConfig -> it.fingerprint
+                is ImportItem.Failed -> null
+            }
+        }.toSet()
         if (keep.isEmpty()) return
         val stale = db.nexusQueries.selectIdsByGroup(group).executeAsList()
             .mapNotNull { db.nexusQueries.selectProfileById(it).executeAsOneOrNull() }
@@ -223,16 +225,10 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
             return Resolution.Error("The saved server could not be decrypted. Remove it and import it again.")
         }
         if (row.protocol == "json") return Resolution.Ok(plain, "sing-box JSON configuration", emptyList())
-        val parsed = try {
-            JsonReader.parse(plain)
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-        @Suppress("UNCHECKED_CAST")
-        val outbound = parsed as? Map<String, Any?>
+        val stored = StoredProfile.decode(plain)
             ?: return Resolution.Error("The saved server is damaged. Remove it and import it again.")
         return Resolution.Ok(
-            SingBoxConfigBuilder.build(outbound, settings),
+            SingBoxConfigBuilder.build(stored.outbound, settings, stored.detours, stored.isEndpoint),
             row.protocol.uppercase() + " · " + row.host + ":" + row.port,
             emptyList(),
         )

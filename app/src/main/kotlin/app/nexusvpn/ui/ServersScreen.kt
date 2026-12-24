@@ -446,7 +446,7 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
                 report = when (outcome) {
                     is SubscriptionRepository.Outcome.Done -> {
                         input = ""
-                        ProfileRepository.ImportReport(outcome.added, outcome.duplicates, outcome.problems)
+                        ProfileRepository.ImportReport(outcome.added, outcome.duplicates, outcome.problems, outcome.warnings)
                     }
                     is SubscriptionRepository.Outcome.Failed ->
                         ProfileRepository.ImportReport(0, 0, listOf(failureMessage(context, outcome)))
@@ -601,6 +601,9 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
                     )
                     r.failed.take(3).forEach {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger)
+                    }
+                    r.warnings.take(3).forEach {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning)
                     }
                 }
             }

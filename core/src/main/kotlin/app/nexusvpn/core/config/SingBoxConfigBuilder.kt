@@ -3,7 +3,12 @@ package app.nexusvpn.core.config
 /** Builds a complete sing-box (1.14 format) client configuration around one proxy outbound. */
 object SingBoxConfigBuilder {
 
-    fun build(proxyOutbound: Map<String, Any?>, settings: AppSettings = AppSettings()): String {
+    fun build(
+        proxyOutbound: Map<String, Any?>,
+        settings: AppSettings = AppSettings(),
+        detours: List<Map<String, Any?>> = emptyList(),
+        isEndpoint: Boolean = false,
+    ): String {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
         applyEarlyData(proxy)
@@ -41,10 +46,8 @@ object SingBoxConfigBuilder {
                 "strategy" to (if (settings.ipv6) "prefer_ipv4" else "ipv4_only"),
             ),
             "inbounds" to listOf(tun),
-            "outbounds" to listOf(
-                proxy,
+            "outbounds" to (if (isEndpoint) emptyList() else listOf(proxy)) + detours +
                 linkedMapOf<String, Any?>("type" to "direct", "tag" to "direct"),
-            ),
             "route" to linkedMapOf<String, Any?>(
                 "auto_detect_interface" to true,
                 "default_domain_resolver" to "dns-direct",
@@ -63,6 +66,7 @@ object SingBoxConfigBuilder {
                 "final" to "proxy",
             ),
         )
+        if (isEndpoint) config["endpoints"] = listOf(proxy)
         return MiniJson.write(config)
     }
 

@@ -1,5 +1,7 @@
 package app.nexusvpn.engine
 
+import app.nexusvpn.core.config.FormatDetector
+import app.nexusvpn.core.config.InputFormat
 import app.nexusvpn.core.config.LinkImport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +19,13 @@ class SubscriptionRepository(
     enum class Reason { BAD_URL, HTTP_NOT_ALLOWED, NETWORK, EMPTY }
 
     sealed interface Outcome {
-        data class Done(val added: Int, val duplicates: Int, val skipped: Int, val problems: List<String>) : Outcome
+        data class Done(
+            val added: Int,
+            val duplicates: Int,
+            val skipped: Int,
+            val problems: List<String>,
+            val warnings: List<String> = emptyList(),
+        ) : Outcome
         data class Failed(val reason: Reason, val detail: String? = null) : Outcome
     }
 
@@ -90,11 +98,16 @@ class SubscriptionRepository(
             if (!isNew) store.upsert(sub.copy(lastError = message))
             return Outcome.Failed(Reason.NETWORK, message)
         }
-        val body = fetched.body.trim()
-        val importable = if (body.startsWith("{")) body else LinkImport.subscriptionLines(body).joinToString("\n")
+        val detected = FormatDetector.detect(fetched.body)
+        val importable = when (detected.format) {
+            InputFormat.SHARE_LINKS -> LinkImport.subscriptionLines(detected.text).joinToString("\n")
+            InputFormat.SING_BOX_JSON -> detected.text
+            else -> ""
+        }
         if (importable.isBlank()) {
-            if (!isNew) store.upsert(sub.copy(lastError = "No supported servers"))
-            return Outcome.Failed(Reason.EMPTY)
+            val problem = FormatDetector.problem(detected.format)
+            if (!isNew) store.upsert(sub.copy(lastError = problem ?: "No supported servers"))
+            return Outcome.Failed(Reason.EMPTY, problem)
         }
         val report = withContext(Dispatchers.IO) {
             val imported = profiles.importText(importable, groupOf(sub.id))
@@ -118,6 +131,6 @@ class SubscriptionRepository(
                 lastError = null,
             ),
         )
-        return Outcome.Done(report.added, report.duplicates, report.failed.size, report.failed.take(3))
+        return Outcome.Done(report.added, report.duplicates, report.failed.size, report.failed.take(3), report.warnings)
     }
 }
