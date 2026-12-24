@@ -10,6 +10,7 @@ object ImportReader {
     private val parsers: Map<InputFormat, DocumentParser> = mapOf(
         InputFormat.SHARE_LINKS to DocumentParser { LinkImport.parseMany(it) },
         InputFormat.SING_BOX_JSON to DocumentParser { listOf(fullConfig(it)) },
+        InputFormat.WIREGUARD_CONF to DocumentParser { listOf(wireGuard(it)) },
     )
 
     fun read(input: String): List<ImportItem> {
@@ -17,6 +18,13 @@ object ImportReader {
         val parser = parsers[detected.format]
         return parser?.read(detected.text)
             ?: listOf(ImportItem.Failed("Import", FormatDetector.problem(detected.format) ?: "This format is not supported"))
+    }
+
+    private fun wireGuard(text: String): ImportItem = try {
+        val profile = WireGuard.fromConf(text)
+        ImportItem.Ok(profile, Fingerprint.of(profile))
+    } catch (e: IllegalArgumentException) {
+        ImportItem.Failed("WireGuard", e.message ?: "Invalid configuration")
     }
 
     private fun fullConfig(json: String): ImportItem {

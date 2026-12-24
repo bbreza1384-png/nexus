@@ -5,6 +5,7 @@ object ShareLink {
 
     /** Returns null when the outbound type has no link format. */
     fun of(name: String, outbound: Map<*, *>): String? {
+        if (outbound["type"] == "wireguard") return wireGuard(name, outbound)
         val server = outbound["server"]?.toString() ?: return null
         val port = outbound["server_port"]?.toString() ?: return null
         val address = (if (':' in server) "[$server]" else server) + ":" + port
@@ -56,6 +57,38 @@ object ShareLink {
                 "socks://$auth$address$fragment"
             }
             "vmess" -> vmess(name, server, port, outbound)
+            "tuic" -> {
+                val q = linkedMapOf<String, String>()
+                outbound["congestion_control"]?.let { q["congestion_control"] = it.toString() }
+                outbound["udp_relay_mode"]?.let { q["udp_relay_mode"] = it.toString() }
+                if (outbound["zero_rtt_handshake"] == true) q["reduce_rtt"] = "1"
+                quicTlsQuery(outbound, q, "sni")
+                "tuic://" + encode(str(outbound, "uuid")) + ":" + encode(str(outbound, "password")) + "@" + address + query(q) + fragment
+            }
+            "hysteria" -> {
+                val q = linkedMapOf<String, String>()
+                (outbound["server_ports"] as? List<*>)?.let { ranges ->
+                    q["mport"] = ranges.joinToString(",") {
+                        val from = it.toString().substringBefore(':')
+                        val to = it.toString().substringAfter(':')
+                        if (from == to) from else "$from-$to"
+                    }
+                }
+                q["upmbps"] = str(outbound, "up_mbps")
+                q["downmbps"] = str(outbound, "down_mbps")
+                outbound["auth_str"]?.let { q["auth"] = it.toString() }
+                outbound["obfs"]?.let {
+                    q["obfs"] = "xplus"
+                    q["obfsParam"] = it.toString()
+                }
+                quicTlsQuery(outbound, q, "peer")
+                "hysteria://" + address + query(q) + fragment
+            }
+            "anytls" -> {
+                val q = linkedMapOf<String, String>()
+                tlsQuery(outbound, q)
+                "anytls://" + encode(str(outbound, "password")) + "@" + address + query(q) + fragment
+            }
             else -> null
         }
     }
@@ -78,6 +111,31 @@ object ShareLink {
         q["host"]?.let { json["host"] = it }
         (q["serviceName"] ?: q["path"])?.let { json["path"] = it }
         return "vmess://" + base64(MiniJson.write(json))
+    }
+
+    /** A link describes one peer. A configuration with several peers has no link form. */
+    private fun wireGuard(name: String, o: Map<*, *>): String? {
+        val peer = (o["peers"] as? List<*>)?.singleOrNull() as? Map<*, *> ?: return null
+        val host = peer["address"]?.toString() ?: return null
+        fun joined(v: Any?) = (v as? List<*>)?.joinToString(",")
+        val q = linkedMapOf<String, String>()
+        q["publickey"] = str(peer, "public_key")
+        peer["pre_shared_key"]?.let { q["presharedkey"] = it.toString() }
+        joined(o["address"])?.let { q["address"] = it }
+        joined(peer["allowed_ips"])?.let { q["allowedips"] = it }
+        o["mtu"]?.let { q["mtu"] = it.toString() }
+        peer["persistent_keepalive_interval"]?.let { q["keepalive"] = it.toString() }
+        joined(peer["reserved"])?.let { q["reserved"] = it }
+        val address = (if (':' in host) "[$host]" else host) + ":" + peer["port"]
+        return "wireguard://" + encode(str(o, "private_key")) + "@" + address + query(q) + "#" + encode(name)
+    }
+
+    private fun quicTlsQuery(o: Map<*, *>, q: MutableMap<String, String>, nameKey: String) {
+        val tls = o["tls"] as? Map<*, *> ?: return
+        tls["server_name"]?.let { q[nameKey] = it.toString() }
+        (tls["alpn"] as? List<*>)?.let { q["alpn"] = it.joinToString(",") }
+        if (tls["disable_sni"] == true) q["disable_sni"] = "1"
+        if (tls["insecure"] == true) q["insecure"] = "1"
     }
 
     private fun tlsQuery(o: Map<*, *>, q: MutableMap<String, String>) {

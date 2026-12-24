@@ -70,8 +70,8 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val plain = runCatching { SecretBox.decrypt(row.configEncrypted) }.getOrNull() ?: return null
         if (row.protocol == "json") return plain
         val stored = StoredProfile.decode(plain) ?: return null
-        // A share link can only describe a single outbound.
-        return if (stored.isSimple) ShareLink.of(row.name, stored.outbound) else null
+        // A share link cannot describe a chain of outbounds.
+        return if (stored.detours.isEmpty()) ShareLink.of(row.name, stored.outbound) else null
     }
 
     data class SecuritySummary(val total: Int, val noCertificateCheck: List<String>, val unencrypted: List<String>, val unchecked: Int)

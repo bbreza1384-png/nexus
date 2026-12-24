@@ -13,7 +13,7 @@ object ProxyLinkParser {
         val parser = LinkParsers.find(t)
         if (parser == null) {
             ParseResult.Error(
-                "Unrecognised input. Paste vless://, vmess://, trojan://, ss://, hysteria2:// or socks:// links, or a full sing-box JSON config."
+                "Unrecognised input. Paste vless://, vmess://, trojan://, ss://, hysteria2://, hysteria://, tuic://, anytls://, wireguard:// or socks:// links, a WireGuard .conf or a full sing-box JSON config."
             )
         } else {
             ParseResult.Ok(parser.parse(t))

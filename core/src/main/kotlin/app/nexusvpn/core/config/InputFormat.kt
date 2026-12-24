@@ -23,12 +23,11 @@ object FormatDetector {
     /** Why a recognised format cannot be imported, or null for the formats that can. */
     fun problem(format: InputFormat): String? = when (format) {
         InputFormat.EMPTY -> "Nothing to import"
-        InputFormat.SHARE_LINKS, InputFormat.SING_BOX_JSON -> null
+        InputFormat.SHARE_LINKS, InputFormat.SING_BOX_JSON, InputFormat.WIREGUARD_CONF -> null
         InputFormat.XRAY_JSON -> "Xray JSON configurations are not supported yet"
         InputFormat.OTHER_JSON -> "This JSON is not a sing-box configuration (it has no outbounds)"
         InputFormat.INVALID_JSON -> "The JSON is not valid"
         InputFormat.CLASH_YAML -> "Clash configurations are not supported yet"
-        InputFormat.WIREGUARD_CONF -> "WireGuard configuration files are not supported yet"
     }
 
     private val CLASH = Regex("""(?m)^(proxies|proxy-providers):""")

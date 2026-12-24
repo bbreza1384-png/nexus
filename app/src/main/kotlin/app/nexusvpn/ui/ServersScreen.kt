@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import app.nexusvpn.core.config.Protocols
 import app.nexusvpn.core.config.CountryGuess
 import app.nexusvpn.design.FlagBadge
 import app.nexusvpn.design.IconBadge
@@ -128,7 +129,7 @@ fun ServersScreen(onOpen: (String) -> Unit) {
     LaunchedEffect(testRound, vpnBusy) {
         if (vpnBusy) return@LaunchedEffect
         val targets = servers
-            .filter { it.protocol != "json" && it.protocol != "hysteria2" && (testRound > 0 || it.id !in results) }
+            .filter { Protocols.canTcpTest(it.protocol) && (testRound > 0 || it.id !in results) }
             .map { Target(it.id, it.host, it.port) }
         if (targets.isEmpty()) return@LaunchedEffect
         testTotal = targets.size
@@ -497,7 +498,7 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
 
     fun startTest() {
         if (testing) return
-        val targets = servers.filter { it.protocol != "json" && it.protocol != "hysteria2" }.map { Target(it.id, it.host, it.port) }
+        val targets = servers.filter { Protocols.canTcpTest(it.protocol) }.map { Target(it.id, it.host, it.port) }
         if (targets.isEmpty()) return
         testing = true
         testStartedAt = System.currentTimeMillis()
@@ -518,7 +519,7 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
         it.name.contains(needle, true) || it.host.contains(needle, true) || it.protocol.contains(needle, true)
     }
     val progress = if (testing) results.values.count { it.testedAt >= testStartedAt } else 0
-    val testable = servers.count { it.protocol != "json" && it.protocol != "hysteria2" }
+    val testable = servers.count { Protocols.canTcpTest(it.protocol) }
 
     // Real measurements only: the fastest servers that currently have a successful result.
     val chart = servers

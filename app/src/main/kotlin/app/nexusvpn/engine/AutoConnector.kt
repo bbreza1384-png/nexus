@@ -1,6 +1,7 @@
 package app.nexusvpn.engine
 
 import android.content.Context
+import app.nexusvpn.core.config.Protocols
 import app.nexusvpn.core.ConnectionState
 import app.nexusvpn.core.bench.ProbeResult
 import app.nexusvpn.core.bench.Ranking
@@ -115,8 +116,8 @@ class AutoConnector(
     }
 
     private suspend fun rank(servers: List<ProfileRepository.Item>): List<ProfileRepository.Item> {
-        // Hysteria2 runs over UDP, so a TCP connect time says nothing about it. JSON profiles have no single address.
-        val testable = servers.filter { it.protocol != "json" && it.protocol != "hysteria2" }
+        // Some protocols run over UDP, so a TCP connect time says nothing about it. JSON profiles have no single address.
+        val testable = servers.filter { Protocols.canTcpTest(it.protocol) }
         val saved = probes.load()
         val now = System.currentTimeMillis()
         val results = HashMap<Long, ProbeResult>()
@@ -138,7 +139,7 @@ class AutoConnector(
         val good = testable
             .filter { snapshot[it.id]?.medianMs != null }
             .sortedBy { Ranking.score(snapshot[it.id]) }
-        val udpOnly = servers.filter { it.protocol == "hysteria2" }
+        val udpOnly = servers.filter { Protocols.isUdp(it.protocol) }
         val unanswered = testable.filter { snapshot[it.id] == null }
         return good + udpOnly + unanswered
     }

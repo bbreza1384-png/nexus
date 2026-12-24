@@ -10,7 +10,10 @@ interface LinkParser {
 }
 
 object LinkParsers {
-    val all: List<LinkParser> = listOf(VlessParser, TrojanParser, ShadowsocksParser, VmessParser, SocksParser, Hysteria2Parser)
+    val all: List<LinkParser> = listOf(
+        VlessParser, TrojanParser, ShadowsocksParser, VmessParser, SocksParser, Hysteria2Parser,
+        TuicParser, HysteriaParser, AnyTlsParser, WireGuardParser,
+    )
 
     fun find(link: String): LinkParser? {
         val lower = link.lowercase()

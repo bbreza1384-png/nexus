@@ -13,7 +13,7 @@ All files are in `core/src/main/kotlin/app/nexusvpn/core/config/`.
 1. Write an `object XxxParser : LinkParser`. Throw `IllegalArgumentException` with a user message on bad input.
 2. Add it to `LinkParsers.all`, and its scheme to `LinkImport.NEXT_LINK` if missing.
 3. Add it to `ShareLink.of` so it can be exported again.
-4. For UDP-only protocols, exclude it from the TCP tests (search for `"hysteria2"` in `app/`).
+4. For UDP-only protocols, add it to `Protocols.UDP` so it is left out of the TCP tests.
 
 ## Adding a document format
 Add a case to `FormatDetector` (and remove its message from `problem`), then an entry in `ImportReader.parsers`.

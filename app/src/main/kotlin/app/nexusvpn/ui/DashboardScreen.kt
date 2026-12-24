@@ -3,6 +3,7 @@ package app.nexusvpn.ui
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.nexusvpn.core.config.Protocols
 import app.nexusvpn.core.bench.ProbeResult
 import app.nexusvpn.core.bench.ServerTester
 import app.nexusvpn.core.bench.Target
@@ -242,7 +243,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                 }
             } else if (state == ConnectionState.STOPPED || state == ConnectionState.FAILED) {
                 val server = selected ?: return@repeatOnLifecycle
-                if (server.protocol == "json" || server.protocol == "hysteria2") return@repeatOnLifecycle
+                if (!Protocols.canTcpTest(server.protocol)) return@repeatOnLifecycle
                 while (true) {
                     ServerTester(SocketConnector()).testAll(
                         listOf(Target(server.id, server.host, server.port)),

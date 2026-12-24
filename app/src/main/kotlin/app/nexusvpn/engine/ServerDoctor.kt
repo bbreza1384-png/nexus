@@ -1,5 +1,6 @@
 package app.nexusvpn.engine
 
+import app.nexusvpn.core.config.Protocols
 import app.nexusvpn.core.health.ServerVerdict
 import app.nexusvpn.core.health.ServerVerdicts
 import kotlinx.coroutines.Dispatchers
@@ -17,12 +18,15 @@ object ServerDoctor {
     private const val TIMEOUT_MS = 6_000
 
     suspend fun examine(outbound: Map<*, *>): Report? = withContext(Dispatchers.IO) {
-        val host = outbound["server"]?.toString() ?: return@withContext null
-        val port = outbound["server_port"]?.toString()?.toIntOrNull() ?: return@withContext null
+        // A WireGuard endpoint keeps its server address in the first peer.
+        val peer = (outbound["peers"] as? List<*>)?.firstOrNull() as? Map<*, *>
+        val host = (outbound["server"] ?: peer?.get("address"))?.toString() ?: return@withContext null
+        val port = (outbound["server_port"] ?: peer?.get("port"))?.toString()?.toIntOrNull() ?: return@withContext null
+        val udp = Protocols.isUdp(outbound["type"].toString())
         val tlsMap = outbound["tls"] as? Map<*, *>
         val transport = outbound["transport"] as? Map<*, *>
         // QUIC-based and Reality servers do not answer an ordinary TLS handshake, so only name and port are checked.
-        val checkTls = tlsMap != null && tlsMap["reality"] == null && outbound["type"] != "hysteria2"
+        val checkTls = tlsMap != null && tlsMap["reality"] == null && !udp
         val sni = tlsMap?.get("server_name")?.toString() ?: host
         val path = transport?.takeIf { it["type"] == "ws" }?.get("path")?.toString()
         val wsHost = ((transport?.get("headers") as? Map<*, *>)?.get("Host") ?: host).toString()
@@ -34,7 +38,7 @@ object ServerDoctor {
             connect(InetSocketAddress(address, port), TIMEOUT_MS)
             soTimeout = TIMEOUT_MS
         }
-        if (outbound["type"] == "hysteria2") return@withContext Report(ServerVerdict.REACHABLE, ip, "UDP")
+        if (udp) return@withContext Report(ServerVerdict.REACHABLE, ip, "UDP")
         val tcp = runCatching { connect().close() }
         if (tcp.isFailure) {
             return@withContext Report(ServerVerdicts.of(true, false, null, null, false), ip, tcp.exceptionOrNull()?.message)

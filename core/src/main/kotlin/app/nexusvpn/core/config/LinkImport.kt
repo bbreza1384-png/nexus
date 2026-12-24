@@ -27,7 +27,7 @@ object Fingerprint {
 object LinkImport {
     // Several links on one line are split only in front of a known scheme, so names may contain spaces.
     private val NEXT_LINK = Regex(
-        """\s+(?=(?:vless|vmess|trojan|ss|ssr|hysteria2|hy2|hysteria|socks5?|tuic|anytls|wireguard|ssh)://)""",
+        """\s+(?=(?:vless|vmess|trojan|ss|ssr|hysteria2|hy2|hysteria|socks5?|tuic|anytls|wireguard|wg|ssh)://)""",
         RegexOption.IGNORE_CASE,
     )
 

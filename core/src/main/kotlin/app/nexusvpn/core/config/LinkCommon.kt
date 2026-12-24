@@ -79,3 +79,25 @@ internal val TLS_TRANSPORT_PARAMS = setOf(
     "security", "type", "sni", "peer", "host", "path", "serviceName", "headerType",
     "alpn", "fp", "allowInsecure", "insecure", "pbk", "sid", "spx",
 )
+
+/** The first of [keys] that has a value. */
+internal fun Map<String, String>.first(vararg keys: String): String? =
+    keys.firstNotNullOfOrNull { key -> this[key]?.takeIf { it.isNotEmpty() } }
+
+internal fun Map<String, String>.flag(vararg keys: String): Boolean = first(*keys).let { it == "1" || it == "true" }
+
+internal val QUIC_TLS_PARAMS = setOf("alpn", "insecure", "allowInsecure", "allow_insecure", "disable_sni")
+
+/** TLS for QUIC protocols. uTLS and Reality do not apply to QUIC, so they are never set here. */
+internal fun quicTls(q: Map<String, String>, warnings: MutableList<String>, serverName: String?): Map<String, Any?> {
+    val tls = linkedMapOf<String, Any?>("enabled" to true)
+    if (serverName != null) tls["server_name"] = serverName
+    val alpn = q["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+    if (!alpn.isNullOrEmpty()) tls["alpn"] = alpn
+    if (q.flag("disable_sni")) tls["disable_sni"] = true
+    if (q.flag("insecure", "allowInsecure", "allow_insecure")) {
+        tls["insecure"] = true
+        warnings += "This link disables certificate verification (insecure)"
+    }
+    return tls
+}
