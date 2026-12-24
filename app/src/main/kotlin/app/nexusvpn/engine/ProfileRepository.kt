@@ -2,6 +2,7 @@ package app.nexusvpn.engine
 
 import android.content.Context
 import app.nexusvpn.core.config.AppSettings
+import app.nexusvpn.core.config.ConfigSanitizer
 import app.nexusvpn.core.config.ImportItem
 import app.nexusvpn.core.config.ImportReader
 import app.nexusvpn.core.config.JsonReader
@@ -246,9 +247,11 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
             return Resolution.Error("The saved server could not be decrypted. Remove it and import it again.")
         }
         if (row.protocol == "json") {
-            val inbounds = runCatching { (JsonReader.parse(plain) as Map<*, *>)["inbounds"] as? List<*> }.getOrNull()
+            val safe = runCatching { ConfigSanitizer.sanitize(plain) }.getOrNull()
+                ?: return Resolution.Error("The saved server is damaged. Remove it and import it again.")
+            val inbounds = runCatching { (JsonReader.parse(safe) as Map<*, *>)["inbounds"] as? List<*> }.getOrNull()
             return if (inbounds.orEmpty().any { (it as? Map<*, *>)?.get("type") == "tun" }) {
-                Resolution.Ok(plain, "sing-box JSON configuration", emptyList())
+                Resolution.Ok(safe, "sing-box JSON configuration", emptyList())
             } else {
                 Resolution.Error("This configuration has no tun inbound, so it cannot carry device traffic.")
             }

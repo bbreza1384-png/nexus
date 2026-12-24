@@ -237,7 +237,7 @@ private fun report(
         appendLine("Nexus $version · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("State: $state")
         // Error messages from the engine may name the server, so hosts and IP addresses are masked.
-        if (lastError != null) appendLine("Last error: " + lastError.replace(HOST, "[host]"))
+        if (lastError != null) appendLine("Last error: " + Redactor.maskHosts(lastError))
         appendLine("--- timeline")
         events.forEach { appendLine("${stamp(it.at)} ${it.state}") }
         appendLine("--- speed tests")
@@ -250,8 +250,6 @@ private fun report(
     }
     return Redactor.redact(text)
 }
-
-private val HOST = Regex("""(\[[0-9a-fA-F:]+]|\b(\d{1,3}\.){3}\d{1,3}\b|\b([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b)(:\d+)?""")
 
 internal fun shareText(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

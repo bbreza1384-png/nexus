@@ -2,6 +2,9 @@ package app.nexusvpn.core.config
 
 /** Minimal JSON parser. Objects become LinkedHashMap, arrays List, integers Long, decimals Double. */
 object JsonReader {
+    /** Real configurations stay far below this; deeper input would overflow the stack. */
+    private const val MAX_DEPTH = 64
+
     fun parse(text: String): Any? {
         val p = Parser(text)
         val v = p.value()
@@ -12,6 +15,7 @@ object JsonReader {
 
     private class Parser(private val s: String) {
         var pos = 0
+        private var depth = 0
 
         fun skipWs() {
             while (pos < s.length && s[pos].isWhitespace()) pos++
@@ -23,9 +27,13 @@ object JsonReader {
             skipWs()
             if (pos >= s.length) fail()
             val c = s[pos]
+            if (c == '{' || c == '[') {
+                if (++depth > MAX_DEPTH) fail()
+                val nested: Any = if (c == '{') obj() else arr()
+                depth--
+                return nested
+            }
             return when {
-                c == '{' -> obj()
-                c == '[' -> arr()
                 c == '"' -> str()
                 c == 't' -> lit("true", true)
                 c == 'f' -> lit("false", false)

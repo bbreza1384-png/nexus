@@ -1,7 +1,10 @@
 package app.nexusvpn.engine
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.IpPrefix
@@ -9,10 +12,12 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import app.nexusvpn.R
 import app.nexusvpn.core.ConnectionEvent
 import app.nexusvpn.core.ConnectionState
@@ -25,6 +30,7 @@ import app.nexusvpn.core.config.SplitMode
 import app.nexusvpn.core.d
 import app.nexusvpn.core.e
 import app.nexusvpn.core.health.Backoff
+import app.nexusvpn.core.health.HealthSchedule
 import app.nexusvpn.core.health.HealthTracker
 import app.nexusvpn.core.i
 import app.nexusvpn.core.w
@@ -43,6 +49,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -100,7 +107,8 @@ class NexusVpnService : VpnService() {
         override fun serviceReload() {
             val cfg = activeConfig ?: return
             logger.i(TAG, "reload requested by engine")
-            server?.startOrReloadService(cfg, OverrideOptions())
+            runCatching { server?.startOrReloadService(cfg, OverrideOptions()) }
+                .onFailure { logger.e(TAG, "reload failed: ${it.message}", it) }
         }
 
         override fun serviceStop() {
@@ -287,10 +295,26 @@ class NexusVpnService : VpnService() {
         monitorJob?.cancel()
         monitorJob = scope.launch {
             val tracker = HealthTracker()
+            val power = getSystemService(PowerManager::class.java)
+            // Check soon after the screen comes back, instead of waiting out the long screen-off delay.
+            val screenOn = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    nudge.trySend(Unit)
+                }
+            }
+            ContextCompat.registerReceiver(
+                this@NexusVpnService,
+                screenOn,
+                IntentFilter(Intent.ACTION_SCREEN_ON),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            coroutineContext.job.invokeOnCompletion { runCatching { unregisterReceiver(screenOn) } }
             launch {
                 var seen = applied
                 while (isActive) {
                     delay(1_500)
+                    // Settings cannot be edited with the screen off, so the files are not read then.
+                    if (!power.isInteractive) continue
                     val now = wanted()
                     // Stable for two ticks, so typing in a rules field does not restart on every key.
                     if (now != applied && now == seen && bridge.machine.state.value == ConnectionState.CONNECTED) reconnect()
@@ -298,7 +322,7 @@ class NexusVpnService : VpnService() {
                 }
             }
             while (isActive) {
-                val wait = if (tracker.consecutiveFailures == 0) 20_000L else 8_000L
+                val wait = HealthSchedule.delayMs(tracker.consecutiveFailures, power.isInteractive)
                 val nudged = withTimeoutOrNull(wait) {
                     nudge.receive()
                     true

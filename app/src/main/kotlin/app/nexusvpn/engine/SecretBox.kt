@@ -13,6 +13,8 @@ object SecretBox {
     private const val ALIAS = "nexus_profile_key"
     private const val IV_SIZE = 12
 
+    // Two threads must not both generate a key on first use: the second would replace the first one.
+    @Synchronized
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore")
         ks.load(null)

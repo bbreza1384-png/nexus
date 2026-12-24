@@ -17,6 +17,13 @@ object Redactor {
     private val webCredentials = Regex("""(?i)\b(https?)://[^\s/"'<>]+@[^\s"'<>]+""")
     private val uuid = Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b""")
 
+    private val host = Regex(
+        """(\[[0-9a-fA-F:.]+]|(?<![\w:])([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}|\b(\d{1,3}\.){3}\d{1,3}\b|\b([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b)(:\d+)?""",
+    )
+
+    /** Hides host names and IP addresses, for text the user shares. */
+    fun maskHosts(text: String): String = host.replace(text, "[host]")
+
     fun redact(text: String): String {
         val noLinks = link.replace(text) { m -> m.groupValues[1].lowercase() + "://[redacted]" }
         val noCredentials = webCredentials.replace(noLinks) { m -> m.groupValues[1].lowercase() + "://[redacted]" }
