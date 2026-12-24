@@ -1,0 +1,46 @@
+package app.nexusvpn
+
+import android.app.Application
+import android.util.Log
+import app.nexusvpn.core.ConnectionStateMachine
+import app.nexusvpn.core.LogLevel
+import app.nexusvpn.core.Logger
+import app.nexusvpn.core.Redactor
+import app.nexusvpn.data.DatabaseFactory
+import app.nexusvpn.data.db.NexusDatabase
+import app.nexusvpn.engine.ProfileRepository
+import app.nexusvpn.engine.EngineBridge
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.startKoin
+import org.koin.dsl.module
+
+class AndroidLogger : Logger {
+    override fun log(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
+        val priority = when (level) {
+            LogLevel.DEBUG -> Log.DEBUG
+            LogLevel.INFO -> Log.INFO
+            LogLevel.WARN -> Log.WARN
+            LogLevel.ERROR -> Log.ERROR
+        }
+        Log.println(priority, tag, Redactor.redact(message))
+        if (throwable != null) Log.println(priority, tag, Redactor.redact(Log.getStackTraceString(throwable)))
+    }
+}
+
+val appModule = module {
+    single<Logger> { AndroidLogger() }
+    single<NexusDatabase> { DatabaseFactory.create(androidContext()) }
+    single { ConnectionStateMachine() }
+    single { EngineBridge(get()) }
+    single { ProfileRepository(get(), androidContext()) }
+}
+
+class NexusApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        startKoin {
+            androidContext(this@NexusApp)
+            modules(appModule)
+        }
+    }
+}

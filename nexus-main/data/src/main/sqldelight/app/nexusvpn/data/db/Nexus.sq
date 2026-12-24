@@ -1,0 +1,54 @@
+CREATE TABLE subscription (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    urlEncrypted BLOB,
+    updateIntervalMinutes INTEGER NOT NULL DEFAULT 0,
+    lastUpdatedAt INTEGER,
+    expiresAt INTEGER,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE profile (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subscriptionId INTEGER,
+    name TEXT NOT NULL,
+    protocol TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    configEncrypted BLOB NOT NULL,
+    fingerprint TEXT NOT NULL UNIQUE,
+    favorite INTEGER NOT NULL DEFAULT 0,
+    groupName TEXT,
+    createdAt INTEGER NOT NULL
+);
+
+selectAllProfiles:
+SELECT * FROM profile ORDER BY favorite DESC, name COLLATE NOCASE ASC, id ASC;
+
+selectProfileById:
+SELECT * FROM profile WHERE id = ?;
+
+profileIdByFingerprint:
+SELECT id FROM profile WHERE fingerprint = ?;
+
+insertProfile:
+INSERT INTO profile(name, protocol, host, port, configEncrypted, fingerprint, groupName, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+setFavorite:
+UPDATE profile SET favorite = ? WHERE id = ?;
+
+deleteProfile:
+DELETE FROM profile WHERE id = ?;
+
+selectIdsByGroup:
+SELECT id FROM profile WHERE groupName = ?;
+
+deleteProfilesByGroup:
+DELETE FROM profile WHERE groupName = ?;
+
+claimProfile:
+UPDATE profile SET groupName = ? WHERE fingerprint = ? AND groupName IS NULL;
+
+selectAllSubscriptions:
+SELECT * FROM subscription ORDER BY name ASC;

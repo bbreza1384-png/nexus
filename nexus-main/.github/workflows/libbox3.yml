@@ -1,0 +1,90 @@
+name: Build libbox v4
+on:
+  workflow_dispatch:
+    inputs:
+      singbox_tag:
+        description: sing-box git tag
+        default: v1.14.7
+jobs:
+  libbox:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "WORKFLOW VERSION v4 tag-wrapper"
+      - uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: ${{ inputs.singbox_tag }}
+          path: sing-box
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sing-box/go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install gomobile (version from sing-box go.mod)
+        working-directory: sing-box
+        run: |
+          V=$(go list -m -f '{{.Version}}' github.com/sagernet/gomobile || true)
+          if [ -z "$V" ]; then V=v0.1.12; fi
+          echo "gomobile $V"
+          go install github.com/sagernet/gomobile/cmd/gomobile@$V
+          go install github.com/sagernet/gomobile/cmd/gobind@$V
+      - name: Wrap gomobile to fix build tags
+        run: |
+          GB="$(go env GOPATH)/bin"
+          mv "$GB/gomobile" "$GB/gomobile.real"
+          cat > "$GB/gomobile" <<'EOF'
+          #!/usr/bin/env bash
+          REAL="$(dirname "$0")/gomobile.real"
+          fixtags() {
+            echo "$1" | tr ',' '\n' | grep -v -E '^(with_tailscale|with_naive_outbound|)$' | { cat; echo with_gvisor; } | sort -u | paste -sd, -
+          }
+          out=()
+          while [ $# -gt 0 ]; do
+            a="$1"; shift
+            if [ "$a" = "-tags" ] && [ $# -gt 0 ]; then
+              out+=("-tags" "$(fixtags "$1")"); shift
+            elif [[ "$a" == -tags=* ]]; then
+              out+=("-tags=$(fixtags "${a#-tags=}")")
+            else
+              out+=("$a")
+            fi
+          done
+          echo "WRAPPER ARGS: ${out[*]}" | cut -c1-600 >&2
+          exec "$REAL" "${out[@]}"
+          EOF
+          chmod +x "$GB/gomobile"
+          head -5 "$GB/gomobile"
+      - name: Build libbox for Android (arm64 only)
+        working-directory: sing-box
+        run: |
+          HELP=$(go run ./cmd/internal/build_libbox -h 2>&1 || true)
+          set -o pipefail
+          if [[ "$HELP" == *"-platform"* ]]; then
+            echo "using -platform flag"
+            go run ./cmd/internal/build_libbox -target android -platform android/arm64 2>&1 | tee ../build.log
+          else
+            echo "no -platform flag, patching main.go"
+            sed -i '0,/"bind",/s//"bind",\n\t\t"-target", "android\/arm64",/' cmd/internal/build_libbox/main.go
+            go run ./cmd/internal/build_libbox -target android 2>&1 | tee ../build.log
+          fi
+      - name: Error summary
+        if: failure()
+        run: |
+          echo "=== wrapper args ==="
+          grep -n "WRAPPER ARGS" build.log | cut -c1-600 | head -3
+          echo "=== real errors ==="
+          grep -n -E "constraints|undefined:|cannot |ld.lld: error|clang: error|FATAL" build.log | head -25 | cut -c1-250
+          echo "=== last 15 lines ==="
+          tail -n 15 build.log | cut -c1-250
+      - name: Collect output
+        run: |
+          mkdir -p out
+          find sing-box -maxdepth 2 -name 'libbox*.aar' -exec cp {} out/ \;
+          ls -l out
+          sha256sum out/*.aar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libbox-aar
+          path: out/*.aar

@@ -1,0 +1,333 @@
+package app.nexusvpn.engine
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.IpPrefix
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import app.nexusvpn.R
+import app.nexusvpn.core.ConnectionEvent
+import app.nexusvpn.core.ConnectionState
+import app.nexusvpn.core.Logger
+import app.nexusvpn.core.Redactor
+import app.nexusvpn.core.config.Resolution
+import app.nexusvpn.core.d
+import app.nexusvpn.core.e
+import app.nexusvpn.core.i
+import app.nexusvpn.core.w
+import io.nekohasekai.libbox.CommandServer
+import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.OverrideOptions
+import io.nekohasekai.libbox.SetupOptions
+import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.TunOptions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.koin.android.ext.android.inject
+import java.io.File
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicBoolean
+
+class NexusVpnService : VpnService() {
+
+    companion object {
+        const val ACTION_START = "app.nexusvpn.action.START"
+        const val ACTION_STOP = "app.nexusvpn.action.STOP"
+        private const val TAG = "NexusVpn"
+        private const val CHANNEL_ID = "vpn_status"
+        private const val NOTIFICATION_ID = 1
+        private val setupDone = AtomicBoolean(false)
+    }
+
+    private val bridge: EngineBridge by inject()
+    private val repo: ProfileRepository by inject()
+    private val logger: Logger by inject()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val engineLock = Mutex()
+
+    @Volatile private var server: CommandServer? = null
+    @Volatile private var platform: NexusPlatform? = null
+    @Volatile private var tunPfd: ParcelFileDescriptor? = null
+    @Volatile private var activeConfig: String? = null
+
+    private val handler = object : CommandServerHandler {
+        override fun connectSSHAgent(): Int = throw UnsupportedOperationException("not supported")
+
+        override fun getSystemProxyStatus(): SystemProxyStatus {
+            val s = SystemProxyStatus()
+            s.setAvailable(false)
+            s.setEnabled(false)
+            return s
+        }
+
+        override fun serviceReload() {
+            val cfg = activeConfig ?: return
+            logger.i(TAG, "reload requested by engine")
+            server?.startOrReloadService(cfg, OverrideOptions())
+        }
+
+        override fun serviceStop() {
+            logger.i(TAG, "stop requested by engine")
+            stopEngine()
+        }
+
+        override fun setSystemProxyEnabled(enabled: Boolean) {}
+
+        override fun triggerNativeCrash() {}
+
+        override fun writeDebugMessage(message: String?) {
+            logger.d(TAG, message ?: "")
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> startEngine()
+            ACTION_STOP -> stopEngine()
+            else -> if (bridge.machine.state.value == ConnectionState.STOPPED) stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onRevoke() {
+        logger.w(TAG, "VPN permission revoked by the system or another VPN app")
+        stopEngine()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        if (server != null || tunPfd != null) cleanup()
+        val m = bridge.machine
+        if (m.state.value != ConnectionState.STOPPED && m.state.value != ConnectionState.FAILED) {
+            m.dispatch(ConnectionEvent.StopRequested)
+            m.dispatch(ConnectionEvent.EngineStopped)
+        }
+        super.onDestroy()
+    }
+
+    // ---- lifecycle -------------------------------------------------------------------------
+
+    private fun startEngine() {
+        val m = bridge.machine
+        val accepted = m.dispatch(ConnectionEvent.StartRequested)
+        showForeground(if (accepted) getString(R.string.notif_starting) else textFor(m.state.value))
+        if (!accepted) {
+            logger.w(TAG, "start ignored in state ${m.state.value}")
+            return
+        }
+        scope.launch { engineLock.withLock { runEngine() } }
+    }
+
+    private fun runEngine() {
+        val m = bridge.machine
+        try {
+            val resolved = repo.resolved() ?: throw IllegalStateException("No configuration saved")
+            val config = when (resolved) {
+                is Resolution.Ok -> resolved.configJson
+                is Resolution.Error -> throw IllegalStateException(resolved.message)
+            }
+            ensureLibboxSetup()
+            Libbox.checkConfig(config)
+            activeConfig = config
+
+            val p = NexusPlatform(this, logger)
+            platform = p
+            val srv = Libbox.newCommandServer(handler, p)
+            server = srv
+            srv.start()
+            m.dispatch(ConnectionEvent.EngineStarted)
+            srv.startOrReloadService(config, OverrideOptions())
+
+            if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
+                logger.i(TAG, "engine started, tunnel established")
+                showForeground(getString(R.string.notif_connected))
+            }
+        } catch (t: Throwable) {
+            logger.e(TAG, "engine start failed: ${t.message}", t)
+            bridge.setError(Redactor.redact(t.message ?: t.javaClass.simpleName))
+            cleanup()
+            m.dispatch(ConnectionEvent.ErrorOccurred)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun stopEngine() {
+        val m = bridge.machine
+        val s = m.state.value
+        if (s == ConnectionState.STOPPED) {
+            stopSelf()
+            return
+        }
+        if (s == ConnectionState.STOPPING) return
+        m.dispatch(ConnectionEvent.StopRequested)
+        showForeground(getString(R.string.notif_stopping))
+        scope.launch {
+            engineLock.withLock {
+                cleanup()
+                m.dispatch(ConnectionEvent.EngineStopped)
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun cleanup() {
+        runCatching { server?.closeService() }.onFailure { logger.w(TAG, "closeService: ${it.message}") }
+        runCatching { server?.close() }.onFailure { logger.w(TAG, "close: ${it.message}") }
+        server = null
+        runCatching { platform?.stopMonitor() }
+        platform = null
+        runCatching { tunPfd?.close() }
+        tunPfd = null
+        activeConfig = null
+    }
+
+    private fun ensureLibboxSetup() {
+        if (!setupDone.compareAndSet(false, true)) return
+        try {
+            val work = File(filesDir, "work").also { it.mkdirs() }
+            val o = SetupOptions()
+            o.setBasePath(filesDir.absolutePath)
+            o.setWorkingPath(work.absolutePath)
+            o.setTempPath(cacheDir.absolutePath)
+            o.setFixAndroidStack(Build.VERSION.SDK_INT in 24..25)
+            o.setCommandServerListenPort(0)
+            o.setCommandServerSecret("")
+            o.setLogMaxLines(500)
+            o.setDebug(false)
+            Libbox.setup(o)
+        } catch (t: Throwable) {
+            setupDone.set(false)
+            throw t
+        }
+    }
+
+    // ---- tunnel ----------------------------------------------------------------------------
+
+    /** Called by libbox (through [NexusPlatform]) when the sing-box tun inbound starts. */
+    fun openTun(options: TunOptions): Int {
+        if (prepare(this) != null) throw IllegalStateException("VPN permission is not granted")
+        val builder = Builder()
+            .setSession(getString(R.string.app_name))
+            .setMtu(options.getMTU())
+        if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false)
+
+        val inet4 = options.getInet4Address()
+        while (inet4.hasNext()) {
+            val p = inet4.next()
+            builder.addAddress(p.address(), p.prefix())
+        }
+        val inet6 = options.getInet6Address()
+        while (inet6.hasNext()) {
+            val p = inet6.next()
+            builder.addAddress(p.address(), p.prefix())
+        }
+
+        if (options.getAutoRoute()) {
+            val dns = options.getDNSServerAddress()
+            while (dns.hasNext()) builder.addDnsServer(dns.next())
+
+            val r4 = options.getInet4RouteAddress()
+            if (r4.hasNext()) {
+                while (r4.hasNext()) {
+                    val p = r4.next()
+                    builder.addRoute(p.address(), p.prefix())
+                }
+            } else if (options.getInet4Address().hasNext()) {
+                builder.addRoute("0.0.0.0", 0)
+            }
+            val r6 = options.getInet6RouteAddress()
+            if (r6.hasNext()) {
+                while (r6.hasNext()) {
+                    val p = r6.next()
+                    builder.addRoute(p.address(), p.prefix())
+                }
+            } else if (options.getInet6Address().hasNext()) {
+                builder.addRoute("::", 0)
+            }
+
+            if (Build.VERSION.SDK_INT >= 33) {
+                val x4 = options.getInet4RouteExcludeAddress()
+                while (x4.hasNext()) {
+                    val p = x4.next()
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(p.address()), p.prefix()))
+                }
+                val x6 = options.getInet6RouteExcludeAddress()
+                while (x6.hasNext()) {
+                    val p = x6.next()
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(p.address()), p.prefix()))
+                }
+            }
+
+            val include = options.getIncludePackage()
+            while (include.hasNext()) {
+                val pkg = include.next()
+                runCatching { builder.addAllowedApplication(pkg) }
+                    .onFailure { logger.w(TAG, "allowed app not found: $pkg") }
+            }
+            val exclude = options.getExcludePackage()
+            while (exclude.hasNext()) {
+                val pkg = exclude.next()
+                runCatching { builder.addDisallowedApplication(pkg) }
+                    .onFailure { logger.w(TAG, "disallowed app not found: $pkg") }
+            }
+        }
+
+        val pfd = builder.establish()
+            ?: throw IllegalStateException("The system refused to create the VPN interface (permission revoked?)")
+        tunPfd = pfd
+        return pfd.fd
+    }
+
+    // ---- notification ----------------------------------------------------------------------
+
+    private fun textFor(s: ConnectionState): String = when (s) {
+        ConnectionState.CONNECTED -> getString(R.string.notif_connected)
+        ConnectionState.STOPPING -> getString(R.string.notif_stopping)
+        else -> getString(R.string.notif_starting)
+    }
+
+    private fun showForeground(text: String) {
+        val nm = NotificationManagerCompat.from(this)
+        nm.createNotificationChannel(
+            NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
+                .setName(getString(R.string.notif_channel))
+                .build()
+        )
+        val stop = PendingIntent.getService(
+            this, 0,
+            Intent(this, NexusVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
+            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
+        }
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .addAction(0, getString(R.string.notif_stop), stop)
+            .build()
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED,
+        )
+    }
+}

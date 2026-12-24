@@ -1,0 +1,39 @@
+name: Android CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Fetch libbox AAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app/libs
+          gh release download libbox-v1.14.7 --repo "$GITHUB_REPOSITORY" -p libbox.aar -D app/libs
+          ls -l app/libs
+      - name: Unit tests and debug APK
+        run: |
+          set -o pipefail
+          gradle --no-daemon :core:test :app:assembleDebug 2>&1 | tee build.log
+      - name: Error summary
+        if: failure()
+        run: |
+          echo "=== kotlin errors ==="
+          grep -n -E "^e: |error:" build.log | head -30 | cut -c1-300
+          echo "=== what went wrong ==="
+          grep -n -A8 "What went wrong" build.log | head -30 | cut -c1-300
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-debug-apk
+          path: app/build/outputs/apk/debug/*.apk

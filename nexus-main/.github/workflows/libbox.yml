@@ -1,0 +1,67 @@
+name: Build libbox
+on:
+  workflow_dispatch:
+    inputs:
+      singbox_tag:
+        description: sing-box git tag
+        default: v1.14.7
+jobs:
+  libbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: ${{ inputs.singbox_tag }}
+          path: sing-box
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sing-box/go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Show environment
+        run: |
+          go version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          ls "$ANDROID_HOME/ndk" || true
+      - name: Install gomobile (version from sing-box go.mod)
+        working-directory: sing-box
+        run: |
+          V=$(go list -m -f '{{.Version}}' github.com/sagernet/gomobile || true)
+          if [ -z "$V" ]; then V=v0.1.12; fi
+          echo "gomobile $V"
+          go install github.com/sagernet/gomobile/cmd/gomobile@$V
+          go install github.com/sagernet/gomobile/cmd/gobind@$V
+      - name: Disable NaiveProxy tag (not needed, breaks linker)
+        working-directory: sing-box
+        run: |
+          echo "--- before ---"
+          grep -rn "with_naive_outbound" cmd/internal || true
+          grep -rl "with_naive_outbound" cmd/internal | xargs -r sed -i 's/with_naive_outbound/with_gvisor/g'
+          echo "--- after ---"
+          grep -rn "with_naive_outbound" cmd/internal || echo "removed"
+      - name: Build libbox for Android
+        working-directory: sing-box
+        run: |
+          set -o pipefail
+          go run ./cmd/internal/build_libbox -target android 2>&1 | tee ../build.log
+      - name: Error summary
+        if: failure()
+        run: |
+          echo "=== first errors ==="
+          grep -n -i -E "error|undefined|cannot|not found|no such|fatal" build.log | head -25 | cut -c1-250
+          echo "=== last 15 lines ==="
+          tail -n 15 build.log | cut -c1-250
+      - name: Collect output
+        run: |
+          mkdir -p out
+          find sing-box -maxdepth 2 -name 'libbox*.aar' -exec cp {} out/ \;
+          ls -l out
+          sha256sum out/*.aar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libbox-aar
+          path: out/*.aar
