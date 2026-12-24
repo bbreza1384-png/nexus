@@ -39,7 +39,7 @@ class ProxyLinkParserTest {
 
     @Test
     fun vlessReality() {
-        val l = ok("vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.org&fp=chrome&pbk=PUBKEY&sid=ab12&type=tcp#My%20Server")
+        val l = ok("vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.org&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=ab12&type=tcp#My%20Server")
         assertEquals("vless", l.protocol)
         assertEquals("example.com", l.server)
         assertEquals(443, l.port)
@@ -48,7 +48,7 @@ class ProxyLinkParserTest {
         val tls = l.outbound["tls"] as Map<*, *>
         assertEquals("www.example.org", tls["server_name"])
         val reality = tls["reality"] as Map<*, *>
-        assertEquals("PUBKEY", reality["public_key"])
+        assertEquals("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", reality["public_key"])
         assertEquals("ab12", reality["short_id"])
         assertEquals(null, l.outbound["transport"])
     }

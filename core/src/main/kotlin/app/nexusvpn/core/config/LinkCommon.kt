@@ -33,7 +33,7 @@ internal fun tlsBlock(q: Map<String, String>, defaultSecurity: String, warnings:
     if (security == "reality") {
         val pbk = q["pbk"].orEmpty()
         require(pbk.isNotEmpty()) { "The Reality link has no public key (pbk)" }
-        if (Base64Lite.decode(pbk)?.size != 32) warnings += "The Reality public key (pbk) looks invalid"
+        require(Base64Lite.decode(pbk)?.size == 32) { "The Reality public key (pbk) is invalid" }
         tls["reality"] = linkedMapOf<String, Any?>(
             "enabled" to true,
             "public_key" to pbk,

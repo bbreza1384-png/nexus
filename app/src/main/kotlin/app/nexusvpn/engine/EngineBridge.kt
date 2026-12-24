@@ -13,6 +13,12 @@ class EngineBridge(val machine: ConnectionStateMachine) {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _activeServer = MutableStateFlow<Long?>(null)
+    val activeServer: StateFlow<Long?> = _activeServer.asStateFlow()
+    fun setActive(id: Long?) {
+        _activeServer.value = id
+    }
+
     fun setError(message: String?) {
         _lastError.value = message
     }

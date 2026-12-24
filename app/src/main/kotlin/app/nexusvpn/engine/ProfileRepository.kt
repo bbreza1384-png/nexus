@@ -39,6 +39,20 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
 
     private fun hidden(): Set<String> = if (hiddenFile.exists()) hiddenFile.readLines().toSet() else emptySet()
 
+    /** One "group fingerprint" line for every server a subscription lists. */
+    private val membersFile = File(context.noBackupFilesDir, "members.txt")
+
+    private fun members(): Set<String> = if (membersFile.exists()) membersFile.readLines().toSet() else emptySet()
+
+    private fun saveMembers(lines: Set<String>) = membersFile.writeAtomic(lines.joinToString("") { it + "\n" })
+
+    /** Gives a server to another subscription that lists it too, instead of deleting it. */
+    private fun handOver(id: Long, fingerprint: String, from: String): Boolean {
+        val other = members().firstOrNull { it.endsWith(" $fingerprint") && !it.startsWith("$from ") } ?: return false
+        db.nexusQueries.setGroup(other.substringBefore(' '), id)
+        return true
+    }
+
     fun list(): List<Item> = db.nexusQueries.selectAllProfiles().executeAsList().map {
         Item(it.id, it.name, it.protocol, it.host, it.port.toInt(), it.favorite != 0L)
     }
@@ -159,6 +173,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         name: String, protocol: String, host: String, port: Int, config: String, fingerprint: String, group: String?,
     ): Boolean {
         if (group != null && "$group $fingerprint" in hidden()) return false
+        if (group != null) saveMembers(members() + "$group $fingerprint")
         if (db.nexusQueries.profileIdByFingerprint(fingerprint).executeAsOneOrNull() != null) {
             // A server added by hand stays the user's; one from this subscription follows a rename.
             if (group != null) db.nexusQueries.renameProfile(name, fingerprint, group)
@@ -183,9 +198,10 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
             }
         }.toSet()
         if (keep.isEmpty()) return
+        saveMembers(members().filterNot { it.startsWith("$group ") }.toSet() + keep.map { "$group $it" })
         val stale = db.nexusQueries.selectIdsByGroup(group).executeAsList()
             .mapNotNull { db.nexusQueries.selectProfileById(it).executeAsOneOrNull() }
-            .filter { it.fingerprint !in keep }
+            .filter { it.fingerprint !in keep && !handOver(it.id, it.fingerprint, group) }
         if (stale.isEmpty()) return
         val selected = selectedId()
         val selectedName = stale.firstOrNull { it.id == selected }?.name
@@ -205,6 +221,10 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         if (hiddenFile.exists()) {
             hiddenFile.writeAtomic(hidden().filterNot { it.startsWith("$group ") }.joinToString("") { it + "\n" })
         }
+        saveMembers(members().filterNot { it.startsWith("$group ") }.toSet())
+        db.nexusQueries.selectIdsByGroup(group).executeAsList()
+            .mapNotNull { db.nexusQueries.selectProfileById(it).executeAsOneOrNull() }
+            .forEach { handOver(it.id, it.fingerprint, group) }
         val ids = db.nexusQueries.selectIdsByGroup(group).executeAsList()
         if (ids.isEmpty()) return 0
         val selected = selectedId()

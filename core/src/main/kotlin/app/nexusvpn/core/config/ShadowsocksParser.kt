@@ -69,7 +69,7 @@ object ShadowsocksParser : LinkParser {
         val password = creds.substring(colon + 1)
         val hp = LinkUrlParser.splitHostPort(hostPort.trimEnd('/')) ?: throw IllegalArgumentException("The Shadowsocks link has an invalid server address")
         val port = checkedPort(hp.second, "Shadowsocks")
-        require(!method.startsWith("2022-") || password.split(':').all { Base64Lite.decode(it) != null }) {
+        require(!method.startsWith("2022-") || password.split(':').all { Base64Lite.decode(it)?.size == if ("aes-128" in method) 16 else 32 }) {
             "The Shadowsocks 2022 key is not valid base64"
         }
         val out = linkedMapOf<String, Any?>(

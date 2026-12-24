@@ -14,7 +14,7 @@ class ShareLinkTest {
 
     private val id = "11111111-2222-3333-4444-555555555555"
 
-    @Test fun vlessReality() = roundTrip("vless://$id@example.com:443?security=reality&pbk=KEY&sid=ab&sni=a.com&flow=xtls-rprx-vision#My%20server")
+    @Test fun vlessReality() = roundTrip("vless://$id@example.com:443?security=reality&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=ab&sni=a.com&flow=xtls-rprx-vision#My%20server")
 
     @Test fun vlessWs() = roundTrip("vless://$id@example.com:443?security=tls&type=ws&path=%2Fp%3Fed%3D1&host=h.com&fp=chrome")
 

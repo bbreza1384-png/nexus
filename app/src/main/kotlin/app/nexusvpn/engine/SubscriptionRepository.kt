@@ -40,9 +40,6 @@ class SubscriptionRepository(
     fun delete(id: Long): Int {
         val removed = profiles.deleteGroup(groupOf(id))
         store.delete(id)
-        // A server another subscription also lists comes back on its next refresh, so make that happen soon.
-        attempts.clear()
-        store.list().forEach { store.upsert(it.copy(updatedAt = 0L)) }
         return removed
     }
 

@@ -165,6 +165,7 @@ class NexusVpnService : VpnService() {
     /** Resolves the configuration, starts libbox and opens the tunnel. Throws on any failure. */
     private fun startCore(serverId: Long? = null, directDns: String = "udp") {
         applied = wanted()
+        bridge.setActive(serverId ?: repo.selectedId())
         val resolved = repo.resolved(effectiveSettings(), serverId ?: repo.selectedId(), directDns) ?: throw IllegalStateException("No configuration saved")
         val config = when (resolved) {
             is Resolution.Ok -> resolved.configJson
@@ -197,6 +198,11 @@ class NexusVpnService : VpnService() {
         val m = bridge.machine
         try {
             startCore()
+            if (!healthCheck() && m.state.value == ConnectionState.CONNECTING) {
+                logger.w(TAG, "no traffic, retrying with DNS over HTTPS for the server name")
+                cleanup(keepTunnel = true)
+                startCore(directDns = "https")
+            }
             if (m.dispatch(ConnectionEvent.TunnelEstablished)) {
                 logger.i(TAG, "engine started, tunnel established")
                 showForeground(getString(R.string.notif_connected))
@@ -252,6 +258,7 @@ class NexusVpnService : VpnService() {
             tunPfd = null
         }
         activeConfig = null
+        if (!keepTunnel) bridge.setActive(null)
     }
 
     private fun ensureLibboxSetup() {
@@ -524,7 +531,7 @@ class NexusVpnService : VpnService() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_nexus)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(text)
+            .setContentText(listOfNotNull(text, repo.list().firstOrNull { it.id == bridge.activeServer.value }?.name).joinToString(" · "))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)

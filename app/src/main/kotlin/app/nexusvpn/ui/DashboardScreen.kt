@@ -114,7 +114,8 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     val error by bridge.lastError.collectAsState()
     val since by clock.connectedSince.collectAsState()
 
-    val selected = remember(state) { repo.selected() }
+    val activeId by bridge.activeServer.collectAsState()
+    val selected = remember(state, activeId) { repo.list().firstOrNull { it.id == activeId } ?: repo.selected() }
     val probe = remember(selected?.id) { selected?.let { probes.load()[it.id] } }
     var ipResult by remember { mutableStateOf<IpCheck.Result?>(null) }
     var checking by remember { mutableStateOf(false) }
