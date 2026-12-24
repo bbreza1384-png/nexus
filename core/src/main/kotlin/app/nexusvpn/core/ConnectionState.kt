@@ -7,49 +7,67 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class ConnectionState {
-    STOPPED, STARTING, CONNECTING, CONNECTED, RECONNECTING, STOPPING, FAILED
+    DISCONNECTED, PREPARING, CONNECTING, CONNECTED, RECONNECTING, FAILING_OVER, STOPPING, ERROR;
+
+    companion object {
+        /** Reads a stored name, including the names used up to version 0.5.0. */
+        fun fromStored(name: String?): ConnectionState? = when (name) {
+            "STOPPED" -> DISCONNECTED
+            "STARTING" -> PREPARING
+            "FAILED" -> ERROR
+            else -> entries.firstOrNull { it.name == name }
+        }
+    }
 }
 
 enum class ConnectionEvent {
-    StartRequested, EngineStarted, TunnelEstablished, ConnectionLost,
+    StartRequested, EngineStarted, TunnelEstablished, ConnectionLost, FailoverStarted, RetryRequested,
     StopRequested, EngineStopped, ErrorOccurred
 }
 
 object ConnectionTransitions {
     /** Returns the next state, or null when the event is not valid in [state]. */
     fun next(state: ConnectionState, event: ConnectionEvent): ConnectionState? = when (state) {
-        STOPPED -> if (event == StartRequested) STARTING else null
-        STARTING -> when (event) {
+        DISCONNECTED -> if (event == StartRequested) PREPARING else null
+        PREPARING -> when (event) {
             EngineStarted -> CONNECTING
             StopRequested -> STOPPING
-            ErrorOccurred -> FAILED
+            ErrorOccurred -> ERROR
             else -> null
         }
         CONNECTING -> when (event) {
             TunnelEstablished -> CONNECTED
             StopRequested -> STOPPING
-            ErrorOccurred -> FAILED
+            ErrorOccurred -> ERROR
             else -> null
         }
         CONNECTED -> when (event) {
             ConnectionLost -> RECONNECTING
             StopRequested -> STOPPING
-            ErrorOccurred -> FAILED
+            ErrorOccurred -> ERROR
             else -> null
         }
         RECONNECTING -> when (event) {
             TunnelEstablished -> CONNECTED
+            FailoverStarted -> FAILING_OVER
             StopRequested -> STOPPING
-            ErrorOccurred -> FAILED
+            ErrorOccurred -> ERROR
+            else -> null
+        }
+        FAILING_OVER -> when (event) {
+            TunnelEstablished -> CONNECTED
+            StopRequested -> STOPPING
+            ErrorOccurred -> ERROR
             else -> null
         }
         STOPPING -> when (event) {
-            EngineStopped -> STOPPED
-            ErrorOccurred -> FAILED
+            EngineStopped -> DISCONNECTED
+            ErrorOccurred -> ERROR
             else -> null
         }
-        FAILED -> when (event) {
-            StartRequested -> STARTING
+        ERROR -> when (event) {
+            StartRequested -> PREPARING
+            RetryRequested -> RECONNECTING
             StopRequested -> STOPPING
             else -> null
         }
@@ -57,7 +75,7 @@ object ConnectionTransitions {
 }
 
 /** Holds the single source of truth for the connection state. Only the engine layer should dispatch events. */
-class ConnectionStateMachine(initial: ConnectionState = STOPPED) {
+class ConnectionStateMachine(initial: ConnectionState = DISCONNECTED) {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 

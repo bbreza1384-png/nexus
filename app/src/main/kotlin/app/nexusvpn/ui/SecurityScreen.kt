@@ -62,6 +62,9 @@ fun SecurityScreen(onBack: () -> Unit) {
     val bridge: EngineBridge = koinInject()
     val state by bridge.machine.state.collectAsState()
     val connected = state == ConnectionState.CONNECTED
+    val protection by bridge.systemProtection.collectAsState()
+    var showKillSwitch by remember { mutableStateOf(false) }
+    if (showKillSwitch) KillSwitchDialog { showKillSwitch = false }
     var summary by remember { mutableStateOf<ProfileRepository.SecuritySummary?>(null) }
     var httpSubs by remember { mutableStateOf(0) }
     var ip by remember { mutableStateOf<IpCheck.Result?>(null) }
@@ -110,11 +113,11 @@ fun SecurityScreen(onBack: () -> Unit) {
             )
         }
         item {
-            // Android does not let an app read this system switch, so it is offered, never claimed.
+            // Green only when Android itself reports both switches; unknown shows an arrow.
             Protection(
                 NexusIcons.Power, Color(0xFF8A3BFF), stringResource(R.string.kill_title),
-                stringResource(R.string.sec_kill_note), null,
-            ) { openVpnSettings(context) }
+                killSwitchStatusText(protection), protection?.let { it.alwaysOn && it.lockdown },
+            ) { showKillSwitch = true }
         }
         item {
             NexusButton(

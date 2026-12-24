@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="state_failing_over">Trying another server</string>
+    <string name="state_blocked">Internet blocked</string>
+    <string name="dash_hint_blocked">Apps using the VPN are offline so nothing leaks. Tap the button to disconnect.</string>
+    <string name="retry_now">Retry now</string>
+    <string name="notif_failover">Trying another server…</string>
+    <string name="notif_blocked">Connection failed. Internet is blocked to prevent leaks. Tap Disconnect to restore it.</string>
+    <string name="notif_offline">No network. Waiting with traffic blocked…</string>
+    <string name="notif_captive">This network needs sign-in. Traffic stays blocked; disconnect to sign in.</string>
+    <string name="kill_status_on">Android reports: Always-on VPN and blocking are on.</string>
+    <string name="kill_status_partial">Android reports: Always-on is on, but Block connections without VPN is off.</string>
+    <string name="kill_status_off">Android reports: Always-on VPN is off.</string>
+    <string name="kill_status_unknown">Status unknown. Android 10 or newer reports it only while the VPN is running.</string>
+    <string name="kill_step_1">1. Open Android VPN settings and tap the gear next to NEXUS.</string>
+    <string name="kill_step_2">2. Turn on Always-on VPN.</string>
+    <string name="kill_step_3">3. Turn on Block connections without VPN.</string>
+    <string name="kill_app_limits">NEXUS keeps the VPN interface closed to traffic while it reconnects, but it cannot do that if Android stops the app or the engine crashes. Only step 3 covers those cases. With it on, apps left outside the VPN by split tunneling may lose internet access.</string>
+    <string name="kill_close">Close</string>
+</resources>

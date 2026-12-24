@@ -15,14 +15,14 @@ class ConnectionStateMachineTest {
         assertEquals(ConnectionState.CONNECTED, m.state.value)
         assertTrue(m.dispatch(ConnectionEvent.StopRequested))
         assertTrue(m.dispatch(ConnectionEvent.EngineStopped))
-        assertEquals(ConnectionState.STOPPED, m.state.value)
+        assertEquals(ConnectionState.DISCONNECTED, m.state.value)
     }
 
     @Test
     fun invalidEventIsRejectedAndStateUnchanged() {
         val m = ConnectionStateMachine()
         assertFalse(m.dispatch(ConnectionEvent.TunnelEstablished))
-        assertEquals(ConnectionState.STOPPED, m.state.value)
+        assertEquals(ConnectionState.DISCONNECTED, m.state.value)
     }
 
     @Test
@@ -36,10 +36,26 @@ class ConnectionStateMachineTest {
 
     @Test
     fun failedCanRestart() {
-        val m = ConnectionStateMachine(ConnectionState.STARTING)
+        val m = ConnectionStateMachine(ConnectionState.PREPARING)
         assertTrue(m.dispatch(ConnectionEvent.ErrorOccurred))
-        assertEquals(ConnectionState.FAILED, m.state.value)
+        assertEquals(ConnectionState.ERROR, m.state.value)
         assertTrue(m.dispatch(ConnectionEvent.StartRequested))
-        assertEquals(ConnectionState.STARTING, m.state.value)
+        assertEquals(ConnectionState.PREPARING, m.state.value)
+    }
+
+    @Test
+    fun blockedSessionCanRetryAndFailOver() {
+        val m = ConnectionStateMachine(ConnectionState.ERROR)
+        assertTrue(m.dispatch(ConnectionEvent.RetryRequested))
+        assertTrue(m.dispatch(ConnectionEvent.FailoverStarted))
+        assertEquals(ConnectionState.FAILING_OVER, m.state.value)
+        assertTrue(m.dispatch(ConnectionEvent.TunnelEstablished))
+    }
+
+    @Test
+    fun staleTunnelEventIsIgnoredWhileStopping() {
+        val m = ConnectionStateMachine(ConnectionState.STOPPING)
+        assertFalse(m.dispatch(ConnectionEvent.TunnelEstablished))
+        assertFalse(m.dispatch(ConnectionEvent.StartRequested))
     }
 }

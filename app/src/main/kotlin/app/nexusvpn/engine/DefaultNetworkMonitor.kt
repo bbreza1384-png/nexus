@@ -53,6 +53,17 @@ class DefaultNetworkMonitor(
         listener = null
     }
 
+    /**
+     * setUnderlyingNetworks() is ignored while no interface exists, so it is repeated once one is established.
+     * Not synchronized, and the engine is not called back: this runs inside its own openTun, while refresh() may
+     * hold the lock and be calling into the engine.
+     */
+    fun applyUnderlying() {
+        val best = pickBest() ?: return
+        runCatching { service.setUnderlyingNetworks(arrayOf(best)) }
+            .onFailure { logger.w("Network", "setUnderlyingNetworks failed: ${it.message}") }
+    }
+
     @Synchronized
     private fun refresh() {
         val l = listener ?: return

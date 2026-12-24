@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import app.nexusvpn.core.config.CountryGuess
+import app.nexusvpn.design.NexusGhostButton
 import app.nexusvpn.design.FlagBadge
 import app.nexusvpn.design.IconBadge
 import app.nexusvpn.design.NexusIconButton
@@ -112,6 +113,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     val autoPhase by auto.phase.collectAsState()
     val state by bridge.machine.state.collectAsState()
     val error by bridge.lastError.collectAsState()
+    val blocking by bridge.blocking.collectAsState()
     val since by clock.connectedSince.collectAsState()
 
     val activeId by bridge.activeServer.collectAsState()
@@ -162,7 +164,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                     delay(10_000)
                 }
             }
-            ConnectionState.STOPPED, ConnectionState.FAILED -> ipResult = null
+            ConnectionState.DISCONNECTED, ConnectionState.ERROR -> ipResult = null
             else -> {}
         }
     }
@@ -180,16 +182,17 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
         }
     }
 
-    val running = state == ConnectionState.STARTING || state == ConnectionState.CONNECTING ||
-        state == ConnectionState.CONNECTED || state == ConnectionState.RECONNECTING
+    val running = state == ConnectionState.PREPARING || state == ConnectionState.CONNECTING ||
+        state == ConnectionState.CONNECTED || state == ConnectionState.RECONNECTING ||
+        state == ConnectionState.FAILING_OVER || blocking
     val busy = state == ConnectionState.STOPPING
     val autoBusy = autoPhase is AutoConnector.Phase.Testing || autoPhase is AutoConnector.Phase.Trying ||
         autoPhase is AutoConnector.Phase.Checking
 
     val phase = if (autoBusy) OrbPhase.WORKING else when (state) {
-        ConnectionState.STOPPED -> OrbPhase.IDLE
+        ConnectionState.DISCONNECTED -> OrbPhase.IDLE
         ConnectionState.CONNECTED -> OrbPhase.ONLINE
-        ConnectionState.FAILED -> OrbPhase.ERROR
+        ConnectionState.ERROR -> OrbPhase.ERROR
         else -> OrbPhase.WORKING
     }
     val stateColor = when (phase) {
@@ -198,7 +201,13 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
         OrbPhase.ONLINE -> p.success
         OrbPhase.ERROR -> p.danger
     }
-    val label = stringResource(if (autoBusy && !running) R.string.state_connecting else stateLabel(state))
+    val label = stringResource(
+        when {
+            autoBusy -> R.string.state_connecting
+            blocking && state == ConnectionState.ERROR -> R.string.state_blocked
+            else -> stateLabel(state)
+        },
+    )
 
     val subs = remember { subscriptionStore.list() }
     val summary = remember(subs) { UsageSummary.of(subs) }
@@ -242,7 +251,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                     livePing = SpeedTester.ping()
                     delay(3_000)
                 }
-            } else if (state == ConnectionState.STOPPED || state == ConnectionState.FAILED) {
+            } else if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR) {
                 val server = selected ?: return@repeatOnLifecycle
                 if (!Protocols.canTcpTest(server.protocol)) return@repeatOnLifecycle
                 while (true) {
@@ -301,7 +310,8 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                     ap is AutoConnector.Phase.Trying -> stringResource(R.string.dash_auto_trying, ap.name, ap.index, ap.total)
                     state == ConnectionState.CONNECTED -> stringResource(R.string.dash_online_for, formatDuration(elapsed))
                     ap is AutoConnector.Phase.AllFailed && !running -> stringResource(R.string.dash_auto_failed)
-                    state == ConnectionState.FAILED -> stringResource(R.string.dash_hint_failed)
+                    blocking && state == ConnectionState.ERROR -> stringResource(R.string.dash_hint_blocked)
+                    state == ConnectionState.ERROR -> stringResource(R.string.dash_hint_failed)
                     state == ConnectionState.STOPPING -> stringResource(R.string.state_stopping)
                     phase == OrbPhase.WORKING -> stringResource(R.string.dash_hint_working)
                     selected == null -> stringResource(R.string.dash_no_server)
@@ -319,9 +329,16 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
             }
 
             val e = error
-            if (state == ConnectionState.FAILED && e != null && !autoBusy) {
+            if (state == ConnectionState.ERROR && e != null && !autoBusy) {
                 NexusCard(Modifier.fillMaxWidth(), tint = p.danger) {
                     Text(stringResource(R.string.last_error, e), style = MaterialTheme.typography.bodyMedium, color = p.danger)
+                    if (blocking) {
+                        NexusGhostButton(
+                            text = stringResource(R.string.retry_now),
+                            onClick = { bridge.retry(context) },
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
             }
             val check = ipResult
@@ -356,7 +373,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
 
             NexusCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                    val live = traffic.takeIf { state != ConnectionState.STOPPED && state != ConnectionState.FAILED }
+                    val live = traffic.takeIf { state != ConnectionState.DISCONNECTED && state != ConnectionState.ERROR }
                     Stat(
                         NexusIcons.Download, Color(0xFF3D7BFF),
                         live?.let { formatBytes(it.received) } ?: "—",
@@ -499,13 +516,14 @@ private fun openNotificationSettings(context: android.content.Context) {
 
 @StringRes
 fun stateLabel(s: ConnectionState): Int = when (s) {
-    ConnectionState.STOPPED -> R.string.state_stopped
-    ConnectionState.STARTING -> R.string.state_starting
+    ConnectionState.DISCONNECTED -> R.string.state_stopped
+    ConnectionState.PREPARING -> R.string.state_starting
     ConnectionState.CONNECTING -> R.string.state_connecting
     ConnectionState.CONNECTED -> R.string.state_connected
     ConnectionState.RECONNECTING -> R.string.state_reconnecting
+    ConnectionState.FAILING_OVER -> R.string.state_failing_over
     ConnectionState.STOPPING -> R.string.state_stopping
-    ConnectionState.FAILED -> R.string.state_failed
+    ConnectionState.ERROR -> R.string.state_failed
 }
 
 /** Starts a connection: automatic (fastest working server) or straight to the selected server. */

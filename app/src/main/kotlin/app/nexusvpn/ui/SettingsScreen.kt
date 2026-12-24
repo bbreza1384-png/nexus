@@ -106,7 +106,9 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                 Line()
                 LinkRow(stringResource(R.string.rules_title)) { onOpen("settings/rules") }
                 Line()
-                LinkRow(stringResource(R.string.kill_title)) { openVpnSettings(context) }
+                var showKillSwitch by remember { mutableStateOf(false) }
+                if (showKillSwitch) KillSwitchDialog { showKillSwitch = false }
+                LinkRow(stringResource(R.string.kill_title)) { showKillSwitch = true }
             }
         }
         item {

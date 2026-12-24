@@ -24,6 +24,8 @@ import io.nekohasekai.libbox.NetworkInterface as LbInterface
 /** Android side of libbox: tunnel creation, socket protection and network information. */
 class NexusPlatform(
     private val service: NexusVpnService,
+    /** The engine session this instance serves; see TunnelSlot. */
+    private val token: Long,
     logger: Logger,
     onNetworkChange: () -> Unit = {},
 ) : PlatformInterface {
@@ -32,6 +34,8 @@ class NexusPlatform(
     private val monitor = DefaultNetworkMonitor(service, service, logger, onNetworkChange)
 
     fun stopMonitor() = monitor.stop()
+
+    fun applyUnderlyingNetwork() = monitor.applyUnderlying()
 
     override fun autoDetectInterfaceControl(fd: Int) {
         if (!service.protect(fd)) throw IllegalStateException("VpnService.protect failed for fd $fd")
@@ -120,7 +124,7 @@ class NexusPlatform(
         cols: Int,
     ): ShellSession = throw UnsupportedOperationException("not supported")
 
-    override fun openTun(options: TunOptions): Int = service.openTun(options)
+    override fun openTun(options: TunOptions): Int = service.openTun(options, token)
 
     override fun readSystemSSHHostKey(): String = throw UnsupportedOperationException("not supported")
 

@@ -1,0 +1,327 @@
+package app.nexusvpn.core.session
+
+import app.nexusvpn.core.ConnectionEvent
+import app.nexusvpn.core.ConnectionState
+import app.nexusvpn.core.ConnectionStateMachine
+import app.nexusvpn.core.health.Backoff
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Who asked for the tunnel. SYSTEM covers Always-on VPN and Android restarting a killed service. */
+enum class StartOrigin { USER, SYSTEM }
+
+enum class SessionFailure { START_FAILED, RECOVERY_FAILED }
+
+data class SessionStatus(
+    val state: ConnectionState,
+    /** The VPN interface is up but no engine carries traffic, so traffic of tunneled apps is dropped. */
+    val blocking: Boolean,
+    /** Set while recovery waits for a usable network. */
+    val waiting: NetworkStatus?,
+)
+
+/** The platform side of one VPN session. Calls are never made concurrently, except during [SessionController.destroy]. */
+interface TunnelDriver {
+    /**
+     * Starts the engine, which opens the VPN interface. [prepared] is called once the engine process is up.
+     * A failure must leave an already open interface in place.
+     */
+    fun startEngine(serverId: Long?, directDns: String, prepared: () -> Unit)
+
+    /** Stops the engine only. Never closes the VPN interface. Safe to call when nothing runs. */
+    fun stopEngine()
+
+    /** Makes sure a VPN interface exists, opening one that drops all packets if needed. */
+    fun holdTunnel(): Boolean
+
+    fun releaseTunnel()
+
+    /** True when a real request got through the tunnel. */
+    fun probe(): Boolean
+
+    fun network(): NetworkStatus
+
+    /** Other servers to try, best first. */
+    fun failoverCandidates(): List<Long>
+}
+
+interface SessionListener {
+    fun onStatus(status: SessionStatus)
+
+    /** Called before the state becomes ERROR. [blocking] says whether traffic is being held. */
+    fun onFailure(failure: SessionFailure, cause: Throwable?, blocking: Boolean)
+
+    fun onAttemptFailed(cause: Throwable) {}
+
+    /**
+     * The session is over and holds no resources; the service may stop. A newer start may already be on its way,
+     * so the implementation must check the state again on the thread that accepts start requests.
+     */
+    fun onEnded()
+}
+
+/**
+ * Owns the life of a VPN session: connect, recover, fail over, block and stop.
+ *
+ * Fail-closed rule: once a session was protected (it reached CONNECTED, or the system started it), the VPN
+ * interface is only released by [stop] or [destroy]. A first connection the user started themselves is the
+ * exception: the device was not protected before it, so a failure releases the interface and reports the error.
+ *
+ * Only one operation runs at a time. A new one cancels the previous one and waits for it to return.
+ */
+class SessionController(
+    private val scope: CoroutineScope,
+    private val machine: ConnectionStateMachine,
+    private val driver: TunnelDriver,
+    private val listener: SessionListener,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val reconnectDelaysMs: LongArray = Backoff.reconnectDelaysMs,
+    private val blockedRetryMs: LongArray = longArrayOf(10_000, 30_000, 60_000, 120_000, 300_000),
+) {
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var operation: Job? = null
+    private var pendingStart: StartOrigin? = null
+    private var destroyed = false
+
+    @Volatile var blocking = false
+        private set
+
+    @Volatile private var protectedSession = false
+    @Volatile private var waiting: NetworkStatus? = null
+
+    // ---- requests (any thread) ----------------------------------------------------------------
+
+    /** Returns false when a session is already running or stopping. */
+    @Synchronized
+    fun start(origin: StartOrigin): Boolean {
+        if (destroyed) return false
+        if (origin == StartOrigin.SYSTEM) protectedSession = true
+        if (machine.state.value == ConnectionState.STOPPING) {
+            pendingStart = origin
+            publish()
+            return false
+        }
+        if (!machine.dispatch(ConnectionEvent.StartRequested)) {
+            publish()
+            return false
+        }
+        launchOperation { connect() }
+        return true
+    }
+
+    /** The only request that lifts the block. */
+    @Synchronized
+    fun stop() {
+        if (destroyed) return
+        pendingStart = null
+        if (machine.state.value == ConnectionState.STOPPING) return
+        machine.dispatch(ConnectionEvent.StopRequested)
+        publish()
+        launchOperation { shutDown() }
+    }
+
+    /** The running engine stopped working or must be rebuilt. Ignored unless CONNECTED. */
+    @Synchronized
+    fun connectionLost() {
+        if (destroyed || !machine.dispatch(ConnectionEvent.ConnectionLost)) return
+        launchOperation { recover() }
+    }
+
+    /** Ends the wait of a blocked session early (the user asked, or the network changed). */
+    fun retry() {
+        wake.trySend(Unit)
+    }
+
+    @Synchronized
+    fun destroy() {
+        if (destroyed) return
+        destroyed = true
+        operation?.cancel()
+        val wasBlocking = blocking
+        driver.stopEngine()
+        driver.releaseTunnel()
+        blocking = false
+        // A plain failure stays visible; anything that was still running or blocking is now over.
+        if (wasBlocking || machine.state.value != ConnectionState.ERROR) {
+            machine.dispatch(ConnectionEvent.StopRequested)
+            machine.dispatch(ConnectionEvent.EngineStopped)
+        }
+        publish()
+    }
+
+    // ---- operations ---------------------------------------------------------------------------
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun launchOperation(block: suspend () -> Unit) {
+        val previous = operation
+        previous?.cancel()
+        // ATOMIC: even an operation that is cancelled at once waits for its predecessor, keeping them in line.
+        operation = scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable) { previous?.join() }
+            ensureActive()
+            block()
+        }
+    }
+
+    private suspend fun connect() {
+        waiting = null
+        if (protectedSession) blocking = driver.holdTunnel()
+        publish()
+        try {
+            startAttempt(null, "udp")
+            if (!driver.probe() && machine.state.value == ConnectionState.CONNECTING) {
+                // Plain DNS for the server name may be tampered with; try once over HTTPS.
+                startAttempt(null, "https")
+            }
+            established()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
+            if (protectedSession) {
+                enterBlocked(SessionFailure.START_FAILED, t)
+                keepRecovering()
+            } else {
+                driver.stopEngine()
+                driver.releaseTunnel()
+                blocking = false
+                listener.onFailure(SessionFailure.START_FAILED, t, false)
+                machine.dispatch(ConnectionEvent.ErrorOccurred)
+                publish()
+                listener.onEnded()
+            }
+        }
+    }
+
+    private suspend fun recover() {
+        blocking = driver.holdTunnel()
+        publish()
+        var i = 0
+        while (i < reconnectDelaysMs.size) {
+            if (reconnectDelaysMs[i] > 0) pause(reconnectDelaysMs[i])
+            awaitNetwork()
+            if (tryServer(null, if (i % 2 == 1) "https" else "udp")) return
+            // An attempt that failed because the network vanished again does not count.
+            if (driver.network() == NetworkStatus.AVAILABLE) i++
+        }
+        if (failover()) return
+        enterBlocked(SessionFailure.RECOVERY_FAILED, null)
+        keepRecovering()
+    }
+
+    /** While blocked, tries again from time to time so a server that comes back is used. */
+    private suspend fun keepRecovering() {
+        var round = 0
+        while (blocking) {
+            wake.tryReceive() // drop a signal that is older than this wait
+            withTimeoutOrNull(blockedRetryMs[minOf(round, blockedRetryMs.lastIndex)]) { wake.receive() }
+            awaitNetwork()
+            if (!machine.dispatch(ConnectionEvent.RetryRequested)) return
+            publish()
+            if (tryServer(null, if (round % 2 == 1) "https" else "udp")) return
+            if (failover()) return
+            enterBlocked(SessionFailure.RECOVERY_FAILED, null)
+            round++
+        }
+    }
+
+    private suspend fun failover(): Boolean {
+        if (!machine.dispatch(ConnectionEvent.FailoverStarted)) return false
+        publish()
+        for (id in driver.failoverCandidates().take(3)) {
+            awaitNetwork()
+            if (tryServer(id, "udp")) return true
+        }
+        return false
+    }
+
+    private suspend fun tryServer(serverId: Long?, directDns: String): Boolean = try {
+        startAttempt(serverId, directDns)
+        if (!driver.probe()) {
+            pause(1_500)
+            check(driver.probe()) { "no connectivity after restart" }
+        }
+        established()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        currentCoroutineContext().ensureActive()
+        listener.onAttemptFailed(t)
+        false
+    }
+
+    private suspend fun startAttempt(serverId: Long?, directDns: String) {
+        currentCoroutineContext().ensureActive()
+        driver.stopEngine()
+        driver.startEngine(serverId, directDns) { machine.dispatch(ConnectionEvent.EngineStarted) }
+        currentCoroutineContext().ensureActive()
+    }
+
+    private fun established() {
+        if (!machine.dispatch(ConnectionEvent.TunnelEstablished)) return
+        blocking = false
+        protectedSession = true
+        publish()
+    }
+
+    private fun enterBlocked(failure: SessionFailure, cause: Throwable?) {
+        driver.stopEngine()
+        blocking = driver.holdTunnel()
+        listener.onFailure(failure, cause, blocking)
+        machine.dispatch(ConnectionEvent.ErrorOccurred)
+        publish()
+        if (!blocking) {
+            // No interface can be opened (permission revoked). Nothing is protected, and the UI must not say so.
+            driver.releaseTunnel()
+            listener.onEnded()
+        }
+    }
+
+    private suspend fun awaitNetwork() {
+        var status = driver.network()
+        if (status == NetworkStatus.AVAILABLE) return
+        while (status != NetworkStatus.AVAILABLE) {
+            if (waiting != status) {
+                waiting = status
+                publish()
+            }
+            pause(1_000)
+            status = driver.network()
+        }
+        waiting = null
+        publish()
+        pause(2_000) // let the new network settle
+    }
+
+    private fun shutDown() {
+        driver.stopEngine()
+        driver.releaseTunnel()
+        blocking = false
+        protectedSession = false
+        waiting = null
+        machine.dispatch(ConnectionEvent.EngineStopped)
+        publish()
+        // Under one lock, so a stop() arriving now cannot be overridden by the queued start.
+        val restarted = synchronized(this) {
+            val next = pendingStart
+            pendingStart = null
+            if (next != null) start(next)
+            next != null
+        }
+        if (!restarted) listener.onEnded()
+    }
+
+    private fun publish() = listener.onStatus(SessionStatus(machine.state.value, blocking, waiting))
+}

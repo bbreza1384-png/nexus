@@ -53,6 +53,11 @@ class AutoConnector(
     fun begin(context: Context) {
         job?.cancel()
         val app = context.applicationContext
+        // A blocked session must not be torn down to try servers one by one: the service fails over itself.
+        if (bridge.blocking.value) {
+            bridge.start(app)
+            return
+        }
         job = scope.launch {
             try {
                 run(app)
@@ -148,12 +153,12 @@ class AutoConnector(
 
     private suspend fun connectAndVerify(context: Context): Boolean {
         runCatching { bridge.start(context) }
-        val began = awaitState(setOf(ConnectionState.STARTING, ConnectionState.CONNECTING, ConnectionState.CONNECTED), 6_000L)
+        val began = awaitState(setOf(ConnectionState.PREPARING, ConnectionState.CONNECTING, ConnectionState.CONNECTED), 6_000L)
         if (began == null) {
             hardStop(context)
             return false
         }
-        val ended = awaitState(setOf(ConnectionState.CONNECTED, ConnectionState.FAILED), CONNECT_TIMEOUT_MS)
+        val ended = awaitState(setOf(ConnectionState.CONNECTED, ConnectionState.ERROR), CONNECT_TIMEOUT_MS)
         if (ended != ConnectionState.CONNECTED) {
             hardStop(context)
             return false
@@ -170,7 +175,7 @@ class AutoConnector(
 
     private suspend fun hardStop(context: Context) {
         runCatching { bridge.stop(context) }
-        awaitState(setOf(ConnectionState.STOPPED, ConnectionState.FAILED), 8_000L)
+        awaitState(setOf(ConnectionState.DISCONNECTED, ConnectionState.ERROR), 8_000L)
         delay(300L)
     }
 

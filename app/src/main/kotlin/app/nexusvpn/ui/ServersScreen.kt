@@ -105,7 +105,8 @@ fun ServersScreen(onOpen: (String) -> Unit) {
     val bridge: EngineBridge = koinInject()
     val settingsStore: SettingsStore = koinInject()
     val vpnState by bridge.machine.state.collectAsState()
-    val vpnBusy = vpnState != ConnectionState.STOPPED && vpnState != ConnectionState.FAILED
+    val vpnBlocking by bridge.blocking.collectAsState()
+    val vpnBusy = vpnBlocking || (vpnState != ConnectionState.DISCONNECTED && vpnState != ConnectionState.ERROR)
 
     var servers by remember { mutableStateOf(repo.list()) }
     var selected by remember { mutableStateOf(repo.selectedId()) }
@@ -397,7 +398,8 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
     val settingsStore: SettingsStore = koinInject()
     val context = LocalContext.current
     val vpnState by bridge.machine.state.collectAsState()
-    val vpnBusy = vpnState != ConnectionState.STOPPED && vpnState != ConnectionState.FAILED
+    val vpnBlocking by bridge.blocking.collectAsState()
+    val vpnBusy = vpnBlocking || (vpnState != ConnectionState.DISCONNECTED && vpnState != ConnectionState.ERROR)
 
     var servers by remember { mutableStateOf(repo.list()) }
     var selected by remember { mutableStateOf(repo.selectedId()) }

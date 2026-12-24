@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="state_failing_over">در حال آزمایش سرور دیگر</string>
+    <string name="state_blocked">اینترنت مسدود است</string>
+    <string name="dash_hint_blocked">برای جلوگیری از نشت، برنامه‌های داخل VPN آفلاین‌اند. برای قطع اتصال دکمه را بزنید.</string>
+    <string name="retry_now">تلاش دوباره</string>
+    <string name="notif_failover">در حال آزمایش سرور دیگر…</string>
+    <string name="notif_blocked">اتصال برقرار نشد. برای جلوگیری از نشت، اینترنت مسدود است. برای رفع، «قطع اتصال» را بزنید.</string>
+    <string name="notif_offline">شبکه در دسترس نیست. ترافیک مسدود است و منتظر می‌مانیم…</string>
+    <string name="notif_captive">این شبکه نیاز به ورود دارد. ترافیک مسدود می‌ماند؛ برای ورود، اتصال را قطع کنید.</string>
+    <string name="kill_status_on">گزارش اندروید: VPN همیشه‌روشن و مسدودسازی فعال‌اند.</string>
+    <string name="kill_status_partial">گزارش اندروید: VPN همیشه‌روشن فعال است، اما مسدودسازی اتصال بدون VPN خاموش است.</string>
+    <string name="kill_status_off">گزارش اندروید: VPN همیشه‌روشن خاموش است.</string>
+    <string name="kill_status_unknown">وضعیت نامشخص است. اندروید ۱۰ به بالا آن را فقط هنگام روشن بودن VPN گزارش می‌دهد.</string>
+    <string name="kill_step_1">۱. تنظیمات VPN اندروید را باز کنید و چرخ‌دندهٔ کنار NEXUS را بزنید.</string>
+    <string name="kill_step_2">۲. گزینهٔ Always-on VPN را روشن کنید.</string>
+    <string name="kill_step_3">۳. گزینهٔ Block connections without VPN را روشن کنید.</string>
+    <string name="kill_app_limits">NEXUS هنگام اتصال مجدد رابط VPN را روی ترافیک بسته نگه می‌دارد، اما اگر اندروید برنامه را متوقف کند یا موتور کرش کند این کار ممکن نیست. فقط گام ۳ این حالت‌ها را پوشش می‌دهد. با روشن بودن آن، برنامه‌هایی که با تقسیم تونل بیرون از VPN مانده‌اند ممکن است اینترنت نداشته باشند.</string>
+    <string name="kill_close">بستن</string>
+</resources>

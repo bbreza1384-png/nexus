@@ -75,10 +75,10 @@ class ConnectionHistory(machine: ConnectionStateMachine, context: Context) {
 
     init {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            // drop(1): the initial STOPPED state is not an event.
+            // drop(1): the initial DISCONNECTED state is not an event.
             machine.state.drop(1).collect { s ->
                 if (s == ConnectionState.CONNECTED && baseline == null) baseline = counters()
-                if (s == ConnectionState.STOPPED || s == ConnectionState.FAILED) baseline = null
+                if (s == ConnectionState.DISCONNECTED || s == ConnectionState.ERROR) baseline = null
                 val all = (listOf(Event(System.currentTimeMillis(), s)) + _events.value).take(50)
                 _events.value = all
                 runCatching { file.writeAtomic(all.joinToString("\n") { "${it.at} ${it.state.name}" }) }
@@ -107,7 +107,7 @@ class ConnectionHistory(machine: ConnectionStateMachine, context: Context) {
         file.readLines().mapNotNull { line ->
             val parts = line.split(' ')
             val at = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
-            val state = ConnectionState.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: return@mapNotNull null
+            val state = ConnectionState.fromStored(parts.getOrNull(1)) ?: return@mapNotNull null
             Event(at, state)
         }
     }.getOrDefault(emptyList())
