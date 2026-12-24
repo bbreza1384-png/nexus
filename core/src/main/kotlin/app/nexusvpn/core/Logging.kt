@@ -15,6 +15,10 @@ fun Logger.e(tag: String, message: String, t: Throwable? = null) = log(LogLevel.
 object Redactor {
     private val link = Regex("""(?i)\b(vless|vmess|trojan|ss|ssr|socks5?|hysteria2?|hy2|tuic|anytls|wireguard|wg|ssh|shadowtls|brook)://[^\s"'<>]+""")
     private val webCredentials = Regex("""(?i)\b(https?)://[^\s/"'<>]+@[^\s"'<>]+""")
+    private val webPath = Regex("""(?i)\b(https?://[^\s/"'<>?#]+)[/?#][^\s"'<>]+""")
+    private val secretField = Regex(
+        """(?i)("?\b(?:password|passwd|private_key|pre_shared_key|token|secret|auth_str)"?\s*[:=]\s*)("[^"]*"|[^\s,}&]+)""",
+    )
     private val uuid = Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b""")
 
     private val host = Regex(
@@ -27,6 +31,9 @@ object Redactor {
     fun redact(text: String): String {
         val noLinks = link.replace(text) { m -> m.groupValues[1].lowercase() + "://[redacted]" }
         val noCredentials = webCredentials.replace(noLinks) { m -> m.groupValues[1].lowercase() + "://[redacted]" }
-        return uuid.replace(noCredentials, "[uuid]")
+        // Subscription links carry their access token in the path or query.
+        val noPaths = webPath.replace(noCredentials) { m -> m.groupValues[1] + "/[redacted]" }
+        val noSecrets = secretField.replace(noPaths) { m -> m.groupValues[1] + "[redacted]" }
+        return uuid.replace(noSecrets, "[uuid]")
     }
 }

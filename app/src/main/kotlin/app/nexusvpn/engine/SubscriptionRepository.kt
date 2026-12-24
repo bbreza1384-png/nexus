@@ -1,5 +1,6 @@
 package app.nexusvpn.engine
 
+import app.nexusvpn.core.Redactor
 import app.nexusvpn.core.config.FormatDetector
 import app.nexusvpn.core.config.InputFormat
 import app.nexusvpn.core.config.LinkImport
@@ -94,7 +95,7 @@ class SubscriptionRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val message = e.message ?: e.javaClass.simpleName
+            val message = Redactor.redact(e.message ?: e.javaClass.simpleName)
             if (!isNew) store.upsert(sub.copy(lastError = message))
             return Outcome.Failed(Reason.NETWORK, message)
         }

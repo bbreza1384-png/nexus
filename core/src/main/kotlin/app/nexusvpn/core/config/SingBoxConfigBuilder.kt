@@ -21,6 +21,11 @@ object SingBoxConfigBuilder {
 
         // The tunnel always carries IPv6 so that IPv6 traffic can never leak around it.
         // Turning IPv6 off only stops the resolver from handing out IPv6 addresses.
+        // The server's own name is resolved outside the tunnel, so it is never sent as plain DNS.
+        // The session alternates its two attempts: DoH first, DoT on the retry.
+        val secureDirect = if (directDns == "udp") "https" else "tls"
+        val directServer = if (settings.dnsPreset == "custom") "1.1.1.1" else dns
+
         val tun = linkedMapOf<String, Any?>(
             "type" to "tun",
             "tag" to "tun-in",
@@ -41,7 +46,7 @@ object SingBoxConfigBuilder {
             "dns" to linkedMapOf<String, Any?>(
                 "servers" to listOf(
                     linkedMapOf<String, Any?>("type" to remoteDnsType, "tag" to "dns-remote", "server" to dns, "detour" to "proxy"),
-                    linkedMapOf<String, Any?>("type" to directDns, "tag" to "dns-direct", "server" to dns),
+                    linkedMapOf<String, Any?>("type" to secureDirect, "tag" to "dns-direct", "server" to directServer),
                 ),
                 "final" to "dns-remote",
                 "strategy" to (if (settings.ipv6) "prefer_ipv4" else "ipv4_only"),
@@ -55,11 +60,14 @@ object SingBoxConfigBuilder {
                 "rules" to listOfNotNull(
                     linkedMapOf<String, Any?>("action" to "sniff"),
                     linkedMapOf<String, Any?>("protocol" to "dns", "action" to "hijack-dns"),
+                    linkedMapOf<String, Any?>("port" to listOf(53), "action" to "hijack-dns"),
                     // QUIC (HTTP/3) needs UDP. If the server cannot relay it, apps wait for a timeout before falling back to TCP.
                     // Rejecting it makes them switch to TCP immediately.
                     linkedMapOf<String, Any?>("network" to "udp", "port" to listOf(443), "action" to "reject")
                         .takeUnless { Protocols.isUdp(proxy["type"].toString()) },
                     linkedMapOf<String, Any?>("ip_is_private" to true, "outbound" to "direct"),
+                    // IPv6 off: still captured by the tunnel, then refused, so apps fall back to IPv4 at once.
+                    linkedMapOf<String, Any?>("ip_version" to 6, "action" to "reject").takeUnless { settings.ipv6 },
                     AppSettings.domains(settings.blockDomains).takeIf { it.isNotEmpty() }
                         ?.let { linkedMapOf<String, Any?>("domain_suffix" to it, "action" to "reject") },
                     AppSettings.domains(settings.directDomains).takeIf { it.isNotEmpty() }

@@ -1,5 +1,8 @@
 package app.nexusvpn.ui
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +39,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import app.nexusvpn.R
-import app.nexusvpn.core.ConnectionState
+import app.nexusvpn.core.config.SplitMode
+import app.nexusvpn.core.security.SecurityEvaluator
+import app.nexusvpn.core.security.SecurityInput
+import app.nexusvpn.core.security.SecurityState
+import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.design.IconBadge
 import app.nexusvpn.design.Nexus
 import app.nexusvpn.design.NexusButton
@@ -51,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+import java.net.Inet6Address
 
 /** Shield, four live protection checks and a diagnostics button. A check is only green when it is true right now. */
 @Composable
@@ -61,7 +69,6 @@ fun SecurityScreen(onBack: () -> Unit) {
     val subscriptions: SubscriptionStore = koinInject()
     val bridge: EngineBridge = koinInject()
     val state by bridge.machine.state.collectAsState()
-    val connected = state == ConnectionState.CONNECTED
     val protection by bridge.systemProtection.collectAsState()
     var showKillSwitch by remember { mutableStateOf(false) }
     if (showKillSwitch) KillSwitchDialog { showKillSwitch = false }
@@ -80,45 +87,38 @@ fun SecurityScreen(onBack: () -> Unit) {
     }
     val selectedName = remember(state) { repo.selected()?.name }
     val weak = summary?.let { selectedName != null && (selectedName in it.unencrypted || selectedName in it.noCertificateCheck) } ?: false
+    val facts by bridge.facts.collectAsState()
+    val blocking by bridge.blocking.collectAsState()
+    val settingsStore: SettingsStore = koinInject()
+    val report = SecurityEvaluator.evaluate(
+        SecurityInput(
+            state = state,
+            blocking = blocking,
+            facts = facts,
+            splitTunneling = settingsStore.load().let { it.splitMode != SplitMode.OFF && it.splitPackages.isNotEmpty() },
+            weakServer = weak,
+            alwaysOn = protection?.alwaysOn,
+            lockdown = protection?.lockdown,
+            deviceHasIpv6 = remember(state) { deviceHasIpv6(context) },
+        ),
+    )
+    val secure = report.overall == SecurityState.SECURE
 
     Page(
         stringResource(R.string.security_title),
         onBack,
-        stringResource(if (connected && !weak) R.string.sec_secure else R.string.sec_not_secure),
+        stringResource(if (secure) R.string.sec_secure else R.string.sec_not_secure),
     ) {
-        item { ShieldHero(connected && !weak) }
+        item { ShieldHero(secure) }
+        item { Protection(NexusIcons.Lock, Color(0xFF12C8C0), stringResource(R.string.sec_row_vpn), report.vpn) }
+        item { Protection(NexusIcons.Server, Color(0xFF6A5BFF), stringResource(R.string.sec_row_dns), report.dns) }
+        item { Protection(NexusIcons.ShieldCheck, Color(0xFF12C8C0), stringResource(R.string.sec_row_ipv6), report.ipv6) }
         item {
-            Protection(
-                NexusIcons.Lock, Color(0xFF12C8C0), stringResource(R.string.sec_enc_title),
-                stringResource(
-                    when {
-                        !connected -> R.string.sec_enc_off
-                        weak -> R.string.sec_enc_weak
-                        else -> R.string.sec_enc_on
-                    },
-                ),
-                connected && !weak,
-            )
+            Protection(NexusIcons.Power, Color(0xFF8A3BFF), stringResource(R.string.kill_title), report.killSwitch) {
+                showKillSwitch = true
+            }
         }
-        item {
-            Protection(
-                NexusIcons.Server, Color(0xFF6A5BFF), stringResource(R.string.sec_dns_title),
-                stringResource(if (connected) R.string.sec_dns_on else R.string.sec_off), connected,
-            )
-        }
-        item {
-            Protection(
-                NexusIcons.ShieldCheck, Color(0xFF12C8C0), stringResource(R.string.sec_ipv6_title),
-                stringResource(if (connected) R.string.sec_ipv6_on else R.string.sec_off), connected,
-            )
-        }
-        item {
-            // Green only when Android itself reports both switches; unknown shows an arrow.
-            Protection(
-                NexusIcons.Power, Color(0xFF8A3BFF), stringResource(R.string.kill_title),
-                killSwitchStatusText(protection), protection?.let { it.alwaysOn && it.lockdown },
-            ) { showKillSwitch = true }
-        }
+        item { Text(stringResource(R.string.sec_basis), style = MaterialTheme.typography.bodySmall) }
         item {
             NexusButton(
                 text = stringResource(R.string.run_diagnostics),
@@ -193,32 +193,44 @@ private fun ShieldHero(secure: Boolean) {
     }
 }
 
-/** [ok] null means the app cannot know, so an arrow is shown instead of a tick. */
+/** Only SECURE gets the green tick; unknown and checking are never shown as protected. */
 @Composable
-private fun Protection(
-    icon: String,
-    color: Color,
-    title: String,
-    text: String,
-    ok: Boolean?,
-    onClick: (() -> Unit)? = null,
-) {
+private fun Protection(icon: String, color: Color, title: String, state: SecurityState, onClick: (() -> Unit)? = null) {
     val p = Nexus.palette
+    val label = when (state) {
+        SecurityState.SECURE -> R.string.sec_state_secure
+        SecurityState.INSECURE -> R.string.sec_state_insecure
+        SecurityState.UNKNOWN -> R.string.sec_state_unknown
+        SecurityState.CHECKING -> R.string.sec_state_checking
+        SecurityState.NOT_APPLICABLE -> R.string.sec_state_na
+    }
     NexusCard(Modifier.fillMaxWidth(), onClick = onClick, padding = PaddingValues(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             IconBadge(icon, color, size = 52.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(text, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
             }
-            if (ok == null) {
-                Chevron()
-            } else {
-                IconBadge(if (ok) NexusIcons.Check else NexusIcons.Close, if (ok) p.success else p.warning, size = 30.dp)
+            when (state) {
+                SecurityState.SECURE -> IconBadge(NexusIcons.Check, p.success, size = 30.dp)
+                SecurityState.INSECURE -> IconBadge(NexusIcons.Close, p.warning, size = 30.dp)
+                else -> Chevron()
             }
         }
     }
 }
+
+private fun deviceHasIpv6(context: Context): Boolean? = runCatching {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+    @Suppress("DEPRECATION")
+    cm.allNetworks.any { n ->
+        cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false &&
+            cm.getLinkProperties(n)?.linkAddresses.orEmpty().any {
+                val a = it.address
+                a is Inet6Address && !a.isLinkLocalAddress && !a.isLoopbackAddress
+            }
+    }
+}.getOrNull()
 
 @Composable
 private fun Note(ok: Boolean, label: String) {

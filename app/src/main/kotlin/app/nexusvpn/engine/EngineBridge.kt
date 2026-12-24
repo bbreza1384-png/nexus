@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import app.nexusvpn.core.ConnectionStateMachine
+import app.nexusvpn.core.security.ConfigFacts
 import app.nexusvpn.core.session.NetworkStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,13 @@ class EngineBridge(val machine: ConnectionStateMachine) {
     val systemProtection: StateFlow<SystemProtection?> = _systemProtection.asStateFlow()
     fun setSystemProtection(value: SystemProtection?) {
         _systemProtection.value = value
+    }
+
+    /** Read from the configuration the running engine was started with; null when no engine runs. */
+    private val _facts = MutableStateFlow<ConfigFacts?>(null)
+    val facts: StateFlow<ConfigFacts?> = _facts.asStateFlow()
+    fun setFacts(value: ConfigFacts?) {
+        _facts.value = value
     }
 
     private val _activeServer = MutableStateFlow<Long?>(null)

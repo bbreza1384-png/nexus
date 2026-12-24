@@ -35,6 +35,7 @@ import app.nexusvpn.core.e
 import app.nexusvpn.core.health.HealthSchedule
 import app.nexusvpn.core.health.HealthTracker
 import app.nexusvpn.core.i
+import app.nexusvpn.core.security.ConfigInspector
 import app.nexusvpn.core.session.NetworkGate
 import app.nexusvpn.core.session.NetworkStatus
 import app.nexusvpn.core.session.SessionController
@@ -167,6 +168,7 @@ class NexusVpnService : VpnService() {
                 srv.start()
                 prepared()
                 srv.startOrReloadService(config, OverrideOptions())
+                bridge.setFacts(ConfigInspector.inspect(config, generated = (resolved as? Resolution.Ok)?.summary != "sing-box JSON configuration"))
             } finally {
                 // stopEngine() ran while the engine was coming up and left the closing to this thread.
                 val abandoned = synchronized(engineGuard) {
@@ -180,6 +182,7 @@ class NexusVpnService : VpnService() {
         override fun stopEngine() {
             // Invalidate first: callbacks made while closing must not act on the session.
             tunnel.endSession()
+            bridge.setFacts(null)
             val idle = synchronized(engineGuard) {
                 val current = engine
                 engine = null
@@ -299,6 +302,7 @@ class NexusVpnService : VpnService() {
         }
         networkCallback = null
         bridge.setSystemProtection(null)
+        bridge.setFacts(null)
         super.onDestroy()
     }
 

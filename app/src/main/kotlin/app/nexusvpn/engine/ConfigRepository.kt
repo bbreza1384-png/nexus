@@ -1,26 +1,22 @@
 package app.nexusvpn.engine
 
 import android.content.Context
-import app.nexusvpn.core.config.ConfigInput
-import app.nexusvpn.core.config.Resolution
 import java.io.File
 
 /**
- * Keeps the one active configuration the user pasted, in app-private storage that is excluded from backups.
- * Phase 7 replaces this with Android Keystore encryption.
+ * Early versions kept the pasted configuration, credentials included, as plain text. It is imported into the
+ * encrypted database and the file is removed only when nothing in it failed, so no data is lost.
  */
-class ConfigRepository(context: Context) {
-    private val file = File(context.noBackupFilesDir, "active_input.txt")
-
-    fun save(text: String) {
-        file.writeAtomic(text.trim())
+fun migrateLegacyInput(context: Context, profiles: ProfileRepository) {
+    val file = File(context.noBackupFilesDir, "active_input.txt")
+    if (!file.exists()) return
+    runCatching {
+        val text = file.readText()
+        if (text.isBlank()) {
+            file.delete()
+        } else {
+            val report = profiles.importText(text)
+            if (report.failed.isEmpty() && report.added + report.duplicates > 0) file.delete()
+        }
     }
-
-    fun load(): String? = if (file.exists()) file.readText().takeIf { it.isNotBlank() } else null
-
-    fun clear() {
-        file.delete()
-    }
-
-    fun resolved(): Resolution? = load()?.let { ConfigInput.resolve(it) }
 }

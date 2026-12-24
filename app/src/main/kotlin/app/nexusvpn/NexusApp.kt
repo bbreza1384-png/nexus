@@ -21,6 +21,8 @@ import app.nexusvpn.engine.TrafficStore
 import app.nexusvpn.engine.AutoConnector
 import app.nexusvpn.engine.ConnectionClock
 import app.nexusvpn.engine.EngineBridge
+import app.nexusvpn.engine.migrateLegacyInput
+import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
@@ -63,6 +65,8 @@ class NexusApp : Application() {
             androidContext(this@NexusApp)
             modules(appModule)
         }
+        // Off the main thread: it encrypts and writes to the database.
+        Thread { migrateLegacyInput(this, get<ProfileRepository>()) }.start()
         SubscriptionScheduler.apply(this, SettingsStore(this).load().subscriptionMinutes)
     }
 }
