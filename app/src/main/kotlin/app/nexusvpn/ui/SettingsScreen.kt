@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import app.nexusvpn.R
 import app.nexusvpn.core.config.AppSettings
 import app.nexusvpn.core.config.SplitMode
+import app.nexusvpn.core.engine.EngineType
 import app.nexusvpn.design.CardHeader
 import app.nexusvpn.design.Nexus
 import app.nexusvpn.design.NexusCard
@@ -96,6 +97,11 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
     Page(stringResource(R.string.nav_settings), subtitle = stringResource(R.string.settings_subtitle)) {
         item {
             SectionCard(NexusIcons.Link, R.string.set_connection) {
+                LinkRow(
+                    stringResource(R.string.engine_title),
+                    EngineType.fromId(s.engine)?.displayName ?: stringResource(R.string.engine_auto),
+                ) { onOpen("settings/engine") }
+                Line()
                 LinkRow(stringResource(R.string.dns_title), stringResource(DNS_NAMES[s.dnsPreset] ?: R.string.dns_cloudflare)) { onOpen("settings/dns") }
                 Line()
                 SwitchRow(stringResource(R.string.ipv6_title), s.ipv6, stringResource(R.string.ipv6_note)) { update(s.copy(ipv6 = it)) }

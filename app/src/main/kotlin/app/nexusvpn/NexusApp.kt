@@ -2,6 +2,8 @@ package app.nexusvpn
 
 import android.app.Application
 import android.util.Log
+import app.nexusvpn.engine.engineModule
+import app.nexusvpn.engine.platformEngineModule
 import app.nexusvpn.core.ConnectionStateMachine
 import app.nexusvpn.core.LogLevel
 import app.nexusvpn.core.Logger
@@ -65,7 +67,7 @@ class NexusApp : Application() {
         super.onCreate()
         startKoin {
             androidContext(this@NexusApp)
-            modules(appModule)
+            modules(appModule, engineModule, platformEngineModule)
         }
         // Off the main thread: it encrypts and writes to the database.
         Thread { migrateLegacyInput(this, get<ProfileRepository>()) }.start()

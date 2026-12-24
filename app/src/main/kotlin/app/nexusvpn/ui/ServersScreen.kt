@@ -12,6 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import app.nexusvpn.core.engine.EngineAvailability
+import app.nexusvpn.core.engine.EngineRegistry
+import app.nexusvpn.core.engine.EngineType
+import app.nexusvpn.engine.AndroidEngineHost
 import app.nexusvpn.core.config.HttpProxyParser
 import app.nexusvpn.core.config.Protocols
 import app.nexusvpn.core.config.CountryGuess
@@ -291,6 +295,8 @@ private fun ServerToolsDialog(server: ProfileRepository.Item, vpnBusy: Boolean, 
     var favorite by remember { mutableStateOf(server.favorite) }
     var confirmShare by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val registry: EngineRegistry<AndroidEngineHost> = koinInject()
+    var engine by remember { mutableStateOf(server.preferredEngine) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(server.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -323,6 +329,24 @@ private fun ServerToolsDialog(server: ProfileRepository.Item, vpnBusy: Boolean, 
                         onChanged()
                     },
                     icon = NexusIcons.Star,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // Each tap moves to the next choice: automatic, then every engine that can be used.
+                val automatic = stringResource(R.string.engine_auto)
+                NexusGhostButton(
+                    text = stringResource(
+                        R.string.engine_for_server,
+                        engine?.let { EngineType.fromId(it)?.displayName ?: it } ?: automatic,
+                    ),
+                    onClick = {
+                        val choices = listOf<String?>(null) +
+                            registry.types().filter { registry.availability(it) is EngineAvailability.Available }
+                                .map { it.id }
+                        engine = choices[(choices.indexOf(engine) + 1) % choices.size]
+                        repo.setPreferredEngine(server.id, engine)
+                        onChanged()
+                    },
+                    icon = NexusIcons.Gear,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 NexusGhostButton(

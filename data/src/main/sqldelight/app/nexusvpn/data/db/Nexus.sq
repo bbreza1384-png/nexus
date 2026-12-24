@@ -19,7 +19,12 @@ CREATE TABLE profile (
     fingerprint TEXT NOT NULL UNIQUE,
     favorite INTEGER NOT NULL DEFAULT 0,
     groupName TEXT,
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL,
+    -- The dialect and schema version of configEncrypted.
+    engineType TEXT NOT NULL DEFAULT 'sing-box',
+    configVersion INTEGER NOT NULL DEFAULT 1,
+    -- NULL means automatic.
+    preferredEngine TEXT
 );
 
 selectAllProfiles:
@@ -34,6 +39,9 @@ SELECT id FROM profile WHERE fingerprint = ?;
 insertProfile:
 INSERT INTO profile(name, protocol, host, port, configEncrypted, fingerprint, groupName, createdAt)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+setPreferredEngine:
+UPDATE profile SET preferredEngine = ? WHERE id = ?;
 
 setFavorite:
 UPDATE profile SET favorite = ? WHERE id = ?;

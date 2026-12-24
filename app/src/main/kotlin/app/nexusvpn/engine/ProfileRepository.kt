@@ -1,23 +1,18 @@
 package app.nexusvpn.engine
 
 import android.content.Context
+import app.nexusvpn.core.engine.StoredEngineConfig
 import app.nexusvpn.core.config.AppSettings
-import app.nexusvpn.core.config.ConfigSanitizer
-import app.nexusvpn.core.config.ConfigValidator
 import app.nexusvpn.core.config.ImportItem
 import app.nexusvpn.core.config.ImportReader
-import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.ShareLink
-import app.nexusvpn.core.config.SingBoxConfigBuilder
 import app.nexusvpn.core.config.StoredProfile
 import app.nexusvpn.data.db.NexusDatabase
 import java.io.File
 
 /** Stored servers. The proxy credentials are encrypted with a Keystore key before they touch the database. */
 class ProfileRepository(private val db: NexusDatabase, context: Context) {
-
-    private val ownPackage = context.packageName
 
     data class Item(
         val id: Long,
@@ -26,6 +21,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val host: String,
         val port: Int,
         val favorite: Boolean,
+        val preferredEngine: String? = null,
     )
 
     data class ImportReport(
@@ -57,7 +53,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     }
 
     fun list(): List<Item> = db.nexusQueries.selectAllProfiles().executeAsList().map {
-        Item(it.id, it.name, it.protocol, it.host, it.port.toInt(), it.favorite != 0L)
+        Item(it.id, it.name, it.protocol, it.host, it.port.toInt(), it.favorite != 0L, it.preferredEngine)
     }
 
     /** Servers that came from a subscription (the "Premium" tab); the rest were added by hand. */
@@ -209,9 +205,11 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val selected = selectedId()
         val selectedName = stale.firstOrNull { it.id == selected }?.name
         val favorites = stale.filter { it.favorite != 0L }.map { it.name }.toSet()
+        val engines = stale.mapNotNull { row -> row.preferredEngine?.let { row.name to it } }.toMap()
         stale.forEach { db.nexusQueries.deleteProfile(it.id) }
         val left = list()
         left.filter { it.name in favorites }.forEach { toggleFavorite(it.id, true) }
+        left.forEach { item -> engines[item.name]?.let { setPreferredEngine(item.id, it) } }
         if (selectedName != null) {
             selectedFile.delete()
             (left.firstOrNull { it.name == selectedName } ?: left.firstOrNull())?.let { select(it.id) }
@@ -239,31 +237,25 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         return ids.size
     }
 
-    /** The ready-to-run sing-box configuration for the selected server, or null if none is selected. */
-    fun resolved(settings: AppSettings = AppSettings(), serverId: Long? = selectedId(), directDns: String = "udp"): Resolution? {
-        val id = serverId ?: return null
+    /** A stored server, decrypted, for the engine layer. */
+    class Source(val protocol: String, val config: StoredEngineConfig, val preferredEngine: String?)
+
+    fun source(id: Long): Source? {
         val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull() ?: return null
         val plain = try {
             SecretBox.decrypt(row.configEncrypted)
         } catch (e: Exception) {
-            return Resolution.Error("The saved server could not be decrypted. Remove it and import it again.")
+            throw IllegalStateException("The saved server could not be decrypted. Remove it and import it again.")
         }
-        if (row.protocol == "json") {
-            val safe = runCatching { ConfigSanitizer.sanitize(plain, ownPackage) }.getOrNull()
-                ?: return Resolution.Error("The saved server is damaged. Remove it and import it again.")
-            val problem = ConfigValidator.problem(safe)
-            return if (problem == null) {
-                Resolution.Ok(safe, "sing-box JSON configuration", emptyList())
-            } else {
-                Resolution.Error(problem)
-            }
-        }
-        val stored = StoredProfile.decode(plain)
-            ?: return Resolution.Error("The saved server is damaged. Remove it and import it again.")
-        return Resolution.Ok(
-            SingBoxConfigBuilder.build(stored.outbound, settings, stored.detours, stored.isEndpoint, directDns),
-            row.protocol.uppercase() + " · " + row.host + ":" + row.port,
-            emptyList(),
-        )
+        val config = StoredEngineConfig(row.engineType, row.configVersion.toInt(), plain)
+        return Source(row.protocol, config, row.preferredEngine)
+    }
+
+    fun preferredEngine(id: Long): String? =
+        db.nexusQueries.selectProfileById(id).executeAsOneOrNull()?.preferredEngine
+
+    /** [engine] null means automatic. */
+    fun setPreferredEngine(id: Long, engine: String?) {
+        db.nexusQueries.setPreferredEngine(engine, id)
     }
 }

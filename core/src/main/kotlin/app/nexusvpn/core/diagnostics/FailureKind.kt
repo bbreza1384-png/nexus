@@ -1,5 +1,6 @@
 package app.nexusvpn.core.diagnostics
 
+import app.nexusvpn.core.engine.EngineError
 import app.nexusvpn.core.session.EngineBusyException
 import app.nexusvpn.core.session.EngineStartAbortedException
 
@@ -15,6 +16,10 @@ enum class FailureKind {
                 is EngineBusyException -> return ENGINE_BUSY
                 is EngineStartAbortedException -> return CANCELLED
                 is SecurityException -> return PERMISSION
+                is EngineError.Unsupported, is EngineError.NoCompatibleEngine,
+                is EngineError.AmbiguousEngine, is EngineError.UnknownEngine,
+                is EngineError.InvalidConfiguration,
+                -> return CONFIG
             }
             val text = (cause.message ?: "").lowercase()
             fun has(vararg words: String) = words.any { it in text }

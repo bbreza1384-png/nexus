@@ -18,6 +18,8 @@ data class AppSettings(
     val darkMode: Boolean = true,
     /** Show the app in Persian instead of English. */
     val persian: Boolean = false,
+    /** The engine id chosen for all servers; empty means automatic. */
+    val engine: String = "",
 ) {
     fun dnsServer(): String = when (dnsPreset) {
         "google" -> "8.8.8.8"
@@ -39,6 +41,7 @@ data class AppSettings(
             "subscriptionMinutes" to subscriptionMinutes,
             "darkMode" to darkMode,
             "persian" to persian,
+            "engine" to engine,
         )
     )
 
@@ -91,6 +94,7 @@ data class AppSettings(
                     ?: 720,
                 darkMode = m["darkMode"] as? Boolean ?: true,
                 persian = m["persian"] as? Boolean ?: false,
+                engine = m["engine"] as? String ?: "",
             )
         }
     }

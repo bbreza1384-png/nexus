@@ -29,4 +29,6 @@ sqldelight {
 dependencies {
     api(libs.sqldelight.android.driver)
     api(libs.sqldelight.coroutines)
+    testImplementation(libs.sqldelight.sqlite.driver)
+    testImplementation(kotlin("test-junit"))
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="engine_title">موتور اتصال</string>
+    <string name="engine_auto">خودکار</string>
+    <string name="engine_auto_note">موتوری که بتواند سرور را اجرا کند انتخاب می‌شود</string>
+    <string name="engine_running">موتور فعلی: %1$s</string>
+    <string name="engine_none_running">هیچ موتوری در حال اجرا نیست</string>
+    <string name="engine_available">موجود</string>
+    <string name="engine_not_available">در این نسخه یا روی این دستگاه موجود نیست</string>
+    <string name="engine_for_server">موتور: %1$s</string>
+    <string name="engine_feature_tun">VPN کل دستگاه</string>
+    <string name="engine_feature_ipv6">جلوگیری از نشت IPv6</string>
+    <string name="engine_feature_dns">DNS رمزنگاری‌شده</string>
+    <string name="engine_feature_split">تونل تفکیکی</string>
+    <string name="engine_feature_rules">قوانین دامنه</string>
+    <string name="engine_feature_traffic">آمار ترافیک</string>
+    <string name="err_engine_missing">موتور %1$s در این نسخه وجود ندارد</string>
+    <string name="err_engine_unavailable">موتور %1$s روی این دستگاه در دسترس نیست</string>
+    <string name="err_engine_unsupported">موتور %1$s نمی‌تواند این سرور را اجرا کند</string>
+    <string name="err_engine_none">هیچ موتوری نمی‌تواند این سرور را اجرا کند</string>
+    <string name="err_engine_choose">برای این سرور یک موتور انتخاب کنید</string>
+    <string name="err_engine_unknown">موتور انتخاب‌شده در این نسخه شناخته نمی‌شود. موتور دیگری انتخاب کنید</string>
+    <string name="err_engine_init">راه‌اندازی موتور %1$s ممکن نشد</string>
+</resources>

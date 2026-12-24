@@ -2,8 +2,11 @@ package app.nexusvpn.engine
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.system.OsConstants
 import app.nexusvpn.core.Logger
+import app.nexusvpn.core.engine.IpRange
+import app.nexusvpn.core.engine.TunSpec
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.ConnectionOwner
@@ -23,10 +26,10 @@ import io.nekohasekai.libbox.NetworkInterface as LbInterface
 
 /** Android side of libbox: tunnel creation, socket protection and network information. */
 class NexusPlatform(
-    private val service: NexusVpnService,
-    /** The engine session this instance serves; see TunnelSlot. */
-    private val token: Long,
+    private val service: VpnService,
     logger: Logger,
+    /** Bound to one engine session by the caller; see TunnelSlot. */
+    private val onOpenTun: (TunSpec) -> Int,
     onNetworkChange: () -> Unit = {},
 ) : PlatformInterface {
 
@@ -124,7 +127,7 @@ class NexusPlatform(
         cols: Int,
     ): ShellSession = throw UnsupportedOperationException("not supported")
 
-    override fun openTun(options: TunOptions): Int = service.openTun(options, token)
+    override fun openTun(options: TunOptions): Int = onOpenTun(options.toSpec())
 
     override fun readSystemSSHHostKey(): String = throw UnsupportedOperationException("not supported")
 
@@ -150,6 +153,46 @@ class NexusPlatform(
 
     override fun usePlatformShell(): Boolean = false
 }
+
+/** The only place libbox's tun description is read. */
+private fun TunOptions.toSpec(): TunSpec = TunSpec(
+    mtu = getMTU(),
+    autoRoute = getAutoRoute(),
+    addresses4 = buildList {
+        val i = getInet4Address()
+        while (i.hasNext()) i.next().let { add(IpRange(it.address(), it.prefix())) }
+    },
+    addresses6 = buildList {
+        val i = getInet6Address()
+        while (i.hasNext()) i.next().let { add(IpRange(it.address(), it.prefix())) }
+    },
+    dnsServers = buildList {
+        val i = getDNSServerAddress()
+        while (i.hasNext()) add(i.next())
+    },
+    routes4 = buildList {
+        val i = getInet4RouteAddress()
+        while (i.hasNext()) i.next().let { add(IpRange(it.address(), it.prefix())) }
+    },
+    routes6 = buildList {
+        val i = getInet6RouteAddress()
+        while (i.hasNext()) i.next().let { add(IpRange(it.address(), it.prefix())) }
+    },
+    excludedRoutes = buildList {
+        val x4 = getInet4RouteExcludeAddress()
+        while (x4.hasNext()) x4.next().let { add(IpRange(it.address(), it.prefix())) }
+        val x6 = getInet6RouteExcludeAddress()
+        while (x6.hasNext()) x6.next().let { add(IpRange(it.address(), it.prefix())) }
+    },
+    includedPackages = buildList {
+        val i = getIncludePackage()
+        while (i.hasNext()) add(i.next())
+    },
+    excludedPackages = buildList {
+        val i = getExcludePackage()
+        while (i.hasNext()) add(i.next())
+    },
+)
 
 class StringArray(private val items: List<String>) : StringIterator {
     private var i = 0

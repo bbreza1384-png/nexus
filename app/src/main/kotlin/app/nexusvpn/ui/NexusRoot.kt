@@ -184,6 +184,7 @@ fun NexusRoot() {
                     composable("lab") { LabScreen(back) }
                     composable(Dest.Settings.route) { SettingsScreen(onOpen = { nav.navigate(it) }) }
                     composable("settings/dns") { DnsScreen(back) }
+                    composable("settings/engine") { EngineScreen(back) }
                     composable("settings/split") { SplitScreen(back) }
                     composable("settings/rules") { RulesScreen(back) }
                     composable("settings/interval") { IntervalScreen(back) }

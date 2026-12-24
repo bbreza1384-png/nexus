@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.koin.android)
     implementation(libs.koin.compose)
     implementation(libs.zxing.android.embedded)
+    testImplementation(kotlin("test-junit"))
 }
 
 apply(from = rootProject.file("gradle/verify-libbox.gradle.kts"))
