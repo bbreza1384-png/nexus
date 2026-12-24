@@ -365,7 +365,9 @@ class NexusVpnService : VpnService() {
     private fun engineErrorText(error: EngineError): String = when (error) {
         is EngineError.NotRegistered -> getString(R.string.err_engine_missing, error.type.displayName)
         is EngineError.Unavailable -> getString(R.string.err_engine_unavailable, error.type.displayName)
-        is EngineError.Unsupported -> getString(R.string.err_engine_unsupported, error.type.displayName)
+        is EngineError.Unsupported -> getString(R.string.err_engine_unsupported, error.type.displayName) +
+            // The reason names settings, never their values.
+            "\n" + Redactor.redact(error.message.orEmpty())
         is EngineError.NoCompatibleEngine -> getString(R.string.err_engine_none)
         is EngineError.AmbiguousEngine -> getString(R.string.err_engine_choose)
         is EngineError.UnknownEngine -> getString(R.string.err_engine_unknown)

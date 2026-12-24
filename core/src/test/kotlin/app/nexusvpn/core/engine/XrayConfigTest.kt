@@ -6,6 +6,8 @@ import app.nexusvpn.core.config.ParseResult
 import app.nexusvpn.core.config.ProxyLinkParser
 import app.nexusvpn.core.config.SplitMode
 import app.nexusvpn.core.config.StoredProfile
+import app.nexusvpn.core.security.ConfigFacts
+import app.nexusvpn.core.security.ConfigInspector
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -150,6 +152,13 @@ class XrayConfigTest {
         assertEquals(listOf("a", "b"), spec.excludedPackages)
         assertTrue(spec.includedPackages.isEmpty())
         assertEquals(2, spec.effectiveRoutes.size)
+    }
+
+    @Test fun theSecurityScreenUnderstandsAnXrayConfiguration() {
+        val facts = ConfigInspector.inspect(convert(supported.getValue("vless-tls")), generated = true)
+        assertEquals(ConfigFacts(dnsProtected = true, ipv6Protected = true, fullTunnel = true), facts)
+        val direct = convert(supported.getValue("vless-tls"), settings = AppSettings(directDomains = "local.example"))
+        assertEquals(false, ConfigInspector.inspect(direct, generated = true).fullTunnel)
     }
 
     @Test fun capabilitiesDoNotClaimUdpOnlyProtocols() {

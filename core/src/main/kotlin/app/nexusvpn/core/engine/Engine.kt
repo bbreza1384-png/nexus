@@ -43,6 +43,8 @@ class EngineConfiguration(
     val engine: EngineType,
     val format: ConfigFormat,
     val content: String,
+    /** Set when the app, not the engine, decides how the VPN interface looks. */
+    val tun: TunSpec? = null,
 ) {
     override fun toString(): String = "EngineConfiguration($engine, $format, [redacted])"
 }

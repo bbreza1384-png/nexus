@@ -33,6 +33,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        // The library is built by CI and is not in the repository. Without it Xray shows as unavailable.
+        val xray = file("src/main/jniLibs/arm64-v8a/libnexusxray.so").isFile
+        buildConfigField("boolean", "XRAY_INCLUDED", xray.toString())
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

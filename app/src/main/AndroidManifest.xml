@@ -41,6 +41,12 @@
             </intent-filter>
         </service>
 
+        <!-- Xray has its own Go runtime, so it cannot share a process with libbox. -->
+        <service
+            android:name=".engine.XrayProcessService"
+            android:exported="false"
+            android:process=":xray" />
+
         <service
             android:name=".engine.SubscriptionJob"
             android:exported="false"

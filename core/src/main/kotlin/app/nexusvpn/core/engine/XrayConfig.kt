@@ -147,6 +147,6 @@ class XrayConfigConverter : ConfigConverter {
             throw EngineError.Unsupported(target, "chained servers (ShadowTLS, WireGuard) are not supported")
         }
         val json = XrayConfigBuilder.build(profile.outbound, input.settings)
-        return EngineConfiguration(target, ConfigFormat.GENERATED, json)
+        return EngineConfiguration(target, ConfigFormat.GENERATED, json, XrayTun.spec(input.settings))
     }
 }

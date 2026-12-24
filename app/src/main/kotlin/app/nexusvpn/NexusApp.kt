@@ -1,6 +1,8 @@
 package app.nexusvpn
 
 import android.app.Application
+import android.os.Build
+import java.io.File
 import android.util.Log
 import app.nexusvpn.engine.engineModule
 import app.nexusvpn.engine.platformEngineModule
@@ -63,8 +65,17 @@ val appModule = module {
 }
 
 class NexusApp : Application() {
+    private fun processName(): String =
+        if (Build.VERSION.SDK_INT >= 28) {
+            Application.getProcessName()
+        } else {
+            runCatching { File("/proc/self/cmdline").readText().substringBefore('\u0000') }.getOrDefault(packageName)
+        }
+
     override fun onCreate() {
         super.onCreate()
+        // The Xray process only hosts its native library: no database, scheduler or second Go runtime there.
+        if (processName().endsWith(":xray")) return
         startKoin {
             androidContext(this@NexusApp)
             modules(appModule, engineModule, platformEngineModule)

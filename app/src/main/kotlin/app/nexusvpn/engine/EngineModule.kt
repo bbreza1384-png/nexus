@@ -6,6 +6,7 @@ import app.nexusvpn.core.engine.EngineRegistry
 import app.nexusvpn.core.engine.EngineSelector
 import app.nexusvpn.core.engine.SingBoxConfigConverter
 import app.nexusvpn.core.engine.VpnEngineFactory
+import app.nexusvpn.core.engine.XrayConfigConverter
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
@@ -24,6 +25,10 @@ val engineModule = module {
 
 /** The real engines and their configuration converters. */
 val platformEngineModule = module {
-    single { EngineFactories(listOf(SingBoxEngineFactory(androidContext(), get()))) }
-    single { ConfigConversion(listOf(SingBoxConfigConverter(androidContext().packageName))) }
+    single {
+        EngineFactories(
+            listOf(SingBoxEngineFactory(androidContext(), get()), XrayEngineFactory(androidContext(), get())),
+        )
+    }
+    single { ConfigConversion(listOf(SingBoxConfigConverter(androidContext().packageName), XrayConfigConverter())) }
 }

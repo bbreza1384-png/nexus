@@ -21,6 +21,7 @@ object ConfigInspector {
         if (!generated) return unknown
         val root = runCatching { JsonReader.parse(json) as Map<*, *> }.getOrNull() ?: return unknown
         fun maps(v: Any?) = (v as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+        if ("routing" in root) return inspectXray(root, ::maps)
         val dns = root["dns"] as? Map<*, *> ?: return unknown
         val route = root["route"] as? Map<*, *> ?: return unknown
         val tun = maps(root["inbounds"]).firstOrNull { it["type"] == "tun" } ?: return unknown
@@ -38,6 +39,29 @@ object ConfigInspector {
             dnsProtected = dnsOk && !split,
             ipv6Protected = if (autoRoute) !split else null,
             fullTunnel = autoRoute && !split && !directRules && route["final"] == "proxy",
+        )
+    }
+
+    /** The app's own Xray configuration. Its interface (split tunneling, IPv6 capture) is built by the app. */
+    private fun inspectXray(root: Map<*, *>, maps: (Any?) -> List<Map<*, *>>): ConfigFacts {
+        val unknown = ConfigFacts(null, null, null)
+        val dns = root["dns"] as? Map<*, *> ?: return unknown
+        val routing = root["routing"] as? Map<*, *> ?: return unknown
+        if (maps(root["inbounds"]).none { it["protocol"] == "tun" }) return unknown
+        val rules = maps(routing["rules"])
+        fun inbound(rule: Map<*, *>, tag: String) = (rule["inboundTag"] as? List<*>)?.contains(tag) == true
+        val servers = (dns["servers"] as? List<*>).orEmpty()
+        // A server written as an object is the direct lookup of the proxy's own name: it must be encrypted.
+        val directEncrypted = maps(servers).all { it["address"].toString().startsWith("https+local://") }
+        val dnsOk = directEncrypted &&
+            rules.any { inbound(it, "dns-module") && it["outboundTag"] == "proxy" } &&
+            rules.any { inbound(it, "tun-in") && it["outboundTag"] == "dns-out" }
+        val directDomains = rules.any { it["outboundTag"] == "direct" && "domain" in it }
+        val defaultIsProxy = maps(root["outbounds"]).firstOrNull()?.get("tag") == "proxy"
+        return ConfigFacts(
+            dnsProtected = dnsOk,
+            ipv6Protected = true,
+            fullTunnel = defaultIsProxy && !directDomains,
         )
     }
 }
