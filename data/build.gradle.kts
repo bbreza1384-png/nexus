@@ -19,6 +19,9 @@ sqldelight {
     databases {
         create("NexusDatabase") {
             packageName.set("app.nexusvpn.data.db")
+            // 1.db is the schema shipped in 0.5.0. Schema changes need a numbered .sqm migration.
+            schemaOutputDirectory.set(file("src/main/sqldelight/databases"))
+            verifyMigrations.set(true)
         }
     }
 }

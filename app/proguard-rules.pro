@@ -2,3 +2,7 @@
 -keep class go.** { *; }
 -keep class io.nekohasekai.libbox.** { *; }
 -dontwarn go.**
+
+# Keep line numbers so release crash traces can be mapped back with mapping.txt.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

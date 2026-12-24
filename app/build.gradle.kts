@@ -13,7 +13,7 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "0.5.0"
-        // libbox is built for arm64 only (see .github/workflows/libbox3.yml)
+        // libbox is built for arm64 only (see .github/workflows/libbox.yml)
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     // Release signing comes from the environment; no key is stored in the repository.
@@ -38,6 +38,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    lint {
+        // Report-only until the first CI lint report has been triaged.
+        abortOnError = false
+        htmlReport = true
+        xmlReport = true
+    }
 }
 
 dependencies {
@@ -52,5 +58,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.koin.android)
     implementation(libs.koin.compose)
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation(libs.zxing.android.embedded)
 }
+
+apply(from = rootProject.file("gradle/verify-libbox.gradle.kts"))

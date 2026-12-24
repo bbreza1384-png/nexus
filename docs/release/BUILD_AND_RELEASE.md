@@ -6,16 +6,19 @@
 ## انتشار با GitHub Actions
 در Settings > Secrets and variables > Actions این‌ها را بسازید:
 `NEXUS_KEYSTORE_BASE64` (خروجی `base64 -w0 release.jks`)، `NEXUS_KEYSTORE_PASSWORD`، `NEXUS_KEY_ALIAS`، `NEXUS_KEY_PASSWORD`.
-سپس ورک‌فلوی **Release (signed APK + AAB)** را اجرا کنید.
+کلید باید همان کلید امضای نسخه‌های قبلی باشد. سپس ورک‌فلوی **Release (signed APK + AAB)** را روی شاخهٔ پیش‌فرض اجرا کنید.
 
-## بیلد محلی (JDK 17، Android SDK 35، Gradle 8.9)
-`libbox.aar` را در `app/libs/` بگذارید، متغیرهای `NEXUS_KEYSTORE` (مسیر کامل)، `NEXUS_KEYSTORE_PASSWORD`، `NEXUS_KEY_ALIAS`، `NEXUS_KEY_PASSWORD` را تنظیم کنید:
+## پین کردن libbox (الزامی برای Release)
+در لاگ مرحلهٔ «Fetch libbox AAR» در Android CI مقدار SHA-256 چاپ می‌شود. آن را در یک خط از `app/libbox.sha256` بنویسید.
+اگر AAR را دوباره ساختید، پین را هم به‌روز کنید.
 
-    gradle --no-daemon :core:test :app:assembleRelease :app:bundleRelease
+## بیلد محلی (JDK 17، Android SDK 35)
+`libbox.aar` را در `app/libs/` بگذارید. برای امضا متغیرهای `NEXUS_KEYSTORE` (مسیر کامل)، `NEXUS_KEYSTORE_PASSWORD`،
+`NEXUS_KEY_ALIAS`، `NEXUS_KEY_PASSWORD` را تنظیم کنید (بدون آن‌ها خروجی امضا نمی‌شود):
 
-بدون این متغیرها خروجی امضا نمی‌شود.
+    ./gradlew :core:test :data:verifySqlDelightMigration :app:assembleRelease :app:bundleRelease
 
-نسخهٔ libbox و sing-box را ثابت نگه دارید و SHA-256 آن را کنار هر انتشار ثبت کنید. قبل از هر انتشار `versionCode` را بالا ببرید.
+قبل از هر انتشار `versionCode` را بالا ببرید.
 
-## حذف فایل‌های تکراری ریشه (در ماژول‌ها استفاده نمی‌شوند)
-    git rm DashboardScreen.kt ImportTests.kt JsonReader.kt LinkImport.kt NexusApp.kt NexusRoot.kt NexusVpnService.kt ProfileRepository.kt ProxyLinkParser.kt SecretBox.kt ServersScreen.kt Nexus.sq strings.xml "strings (1).xml"
+## تغییر اسکیمای دیتابیس
+فایل `databases/1.db` اسکیمای نسخهٔ 0.5.0 است و نباید تغییر کند. هر تغییر در جدول‌ها یک فایل `.sqm` (مثلاً `1.sqm`) لازم دارد.
