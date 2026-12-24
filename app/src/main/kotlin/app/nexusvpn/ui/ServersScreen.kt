@@ -112,8 +112,11 @@ fun ServersScreen(onOpen: (String) -> Unit) {
     var tab by remember { mutableStateOf(0) }
     var testing by remember { mutableStateOf(false) }
     var testRound by remember { mutableStateOf(0) }
+    var testTotal by remember { mutableStateOf(0) }
+    var testStartedAt by remember { mutableStateOf(0L) }
     val results = remember { mutableStateMapOf<Long, ProbeResult>().also { it.putAll(store.load()) } }
     val subscriptionIds = remember(servers) { repo.subscriptionServerIds() }
+    var tools by remember { mutableStateOf<ProfileRepository.Item?>(null) }
 
     fun setAuto(on: Boolean) {
         autoOn = on
@@ -128,10 +131,19 @@ fun ServersScreen(onOpen: (String) -> Unit) {
             .filter { it.protocol != "json" && it.protocol != "hysteria2" && (testRound > 0 || it.id !in results) }
             .map { Target(it.id, it.host, it.port) }
         if (targets.isEmpty()) return@LaunchedEffect
+        testTotal = targets.size
+        testStartedAt = System.currentTimeMillis()
         testing = true
         try {
-            ServerTester(SocketConnector()).testAll(targets, onResult = { r -> results[r.id] = r })
+            ServerTester(SocketConnector(), parallelism = 20, attempts = 2, timeoutMs = 2500, gapMs = 100)
+                .testAll(targets, onResult = { r -> results[r.id] = r })
             runCatching { store.save(results.values.toList()) }
+            if (autoOn) {
+                Ranking.fastest(targets.mapNotNull { results[it.id] })?.let {
+                    repo.select(it.id)
+                    selected = it.id
+                }
+            }
         } finally {
             testing = false
         }
@@ -147,6 +159,8 @@ fun ServersScreen(onOpen: (String) -> Unit) {
             }
         }
         .filter { needle.isEmpty() || it.name.contains(needle, true) || it.protocol.contains(needle, true) || it.host.contains(needle, true) }
+        // Best ping first; servers without an answer go to the bottom.
+        .sortedBy { Ranking.score(results[it.id]) }
 
     Page(
         title = stringResource(R.string.nav_servers),
@@ -170,6 +184,41 @@ fun ServersScreen(onOpen: (String) -> Unit) {
                 onSelect = { tab = it },
             )
         }
+        if (servers.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NexusButton(
+                        text = stringResource(
+                            when {
+                                testing -> R.string.auto_testing
+                                autoOn -> R.string.auto_select_on
+                                else -> R.string.auto_select
+                            },
+                        ),
+                        onClick = {
+                            setAuto(true)
+                            if (!vpnBusy) testRound++
+                        },
+                        icon = NexusIcons.Bolt,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    NexusGhostButton(
+                        text = if (testing) {
+                            stringResource(R.string.test_progress, results.values.count { it.testedAt >= testStartedAt }, testTotal)
+                        } else {
+                            stringResource(R.string.test_servers)
+                        },
+                        onClick = { testRound++ },
+                        enabled = !testing && !vpnBusy,
+                        icon = NexusIcons.Pulse,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (vpnBusy) {
+                        Text(stringResource(R.string.test_disconnect_first), style = MaterialTheme.typography.bodySmall, color = p.warning)
+                    }
+                }
+            }
+        }
         if (servers.isEmpty()) {
             item {
                 NexusCard(Modifier.fillMaxWidth(), onClick = { onOpen("servers/add") }) {
@@ -181,7 +230,7 @@ fun ServersScreen(onOpen: (String) -> Unit) {
             }
         }
         items(shown, key = { it.id }) { s ->
-            val on = s.id == selected && !autoOn
+            val on = s.id == selected
             NexusCard(
                 Modifier.fillMaxWidth(),
                 highlighted = on,
@@ -206,33 +255,103 @@ fun ServersScreen(onOpen: (String) -> Unit) {
                     // The arrow opens the tools of this one server.
                     NexusIconButton(
                         icon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) NexusIcons.ChevronLeft else NexusIcons.ChevronRight,
-                        onClick = { onOpen("servers/add") },
+                        onClick = { tools = s },
                         tint = p.textPrimary,
                         description = stringResource(R.string.server_tools),
                     )
                 }
             }
         }
-        if (servers.isNotEmpty()) {
-            item {
-                NexusButton(
-                    text = stringResource(
-                        when {
-                            testing -> R.string.auto_testing
-                            autoOn -> R.string.auto_select_on
-                            else -> R.string.auto_select
-                        },
-                    ),
-                    onClick = {
-                        setAuto(true)
-                        if (!vpnBusy) testRound++
-                    },
-                    icon = NexusIcons.Bolt,
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                )
-            }
-        }
     }
+
+    tools?.let { server ->
+        ServerToolsDialog(
+            server = server,
+            vpnBusy = vpnBusy,
+            onDismiss = { tools = null },
+            onChanged = {
+                servers = repo.list()
+                selected = repo.selectedId()
+            },
+        )
+    }
+}
+
+/** Diagnose, favorite, share or delete one server, straight from the list. */
+@Composable
+private fun ServerToolsDialog(server: ProfileRepository.Item, vpnBusy: Boolean, onDismiss: () -> Unit, onChanged: () -> Unit) {
+    val p = Nexus.palette
+    val context = LocalContext.current
+    val repo: ProfileRepository = koinInject()
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    var favorite by remember { mutableStateOf(server.favorite) }
+    var confirmShare by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(server.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NexusGhostButton(
+                    text = stringResource(R.string.doctor_title),
+                    onClick = {
+                        val outbound = repo.outbound(server.id)
+                        if (vpnBusy || outbound == null) {
+                            message = context.getString(if (vpnBusy) R.string.test_disconnect_first else R.string.doctor_json)
+                        } else {
+                            message = context.getString(R.string.ip_checking)
+                            scope.launch {
+                                val r = ServerDoctor.examine(outbound)
+                                message = if (r == null) context.getString(R.string.doctor_json) else listOfNotNull(
+                                    context.getString(verdictText(r.verdict)), r.address?.let { "IP: $it" }, r.detail,
+                                ).joinToString("\n\n")
+                            }
+                        }
+                    },
+                    icon = NexusIcons.Pulse,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                NexusGhostButton(
+                    text = (if (favorite) "✓ " else "") + stringResource(R.string.cd_favorite),
+                    onClick = {
+                        favorite = !favorite
+                        repo.toggleFavorite(server.id, favorite)
+                        onChanged()
+                    },
+                    icon = NexusIcons.Star,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                NexusGhostButton(
+                    text = stringResource(if (confirmShare) R.string.export_confirm else R.string.cd_share),
+                    onClick = {
+                        if (confirmShare) repo.shareText(server.id)?.let { shareText(context, it) } else confirmShare = true
+                    },
+                    icon = NexusIcons.Share,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (confirmShare) {
+                    Text(stringResource(R.string.export_warning), style = MaterialTheme.typography.bodySmall, color = p.warning)
+                }
+                NexusGhostButton(
+                    text = stringResource(R.string.cd_delete) + if (confirmDelete) " ?" else "",
+                    onClick = {
+                        if (confirmDelete) {
+                            repo.delete(server.id)
+                            onChanged()
+                            onDismiss()
+                        } else {
+                            confirmDelete = true
+                        }
+                    },
+                    icon = NexusIcons.Trash,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+    )
 }
 
 @Composable

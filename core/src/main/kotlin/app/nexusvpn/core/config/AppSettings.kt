@@ -13,8 +13,8 @@ data class AppSettings(
     val blockDomains: String = "",
     /** When on, Connect tests the servers, picks the fastest one that really carries traffic and connects to it. */
     val autoFastest: Boolean = true,
-    /** How old a subscription may get before it is refreshed on app start. 0 turns this off. */
-    val subscriptionHours: Int = 12,
+    /** How often subscriptions are refreshed, in minutes. 0 turns this off. */
+    val subscriptionMinutes: Int = 720,
     val darkMode: Boolean = true,
     /** Show the app in Persian instead of English. */
     val persian: Boolean = false,
@@ -36,7 +36,7 @@ data class AppSettings(
             "directDomains" to directDomains,
             "blockDomains" to blockDomains,
             "autoFastest" to autoFastest,
-            "subscriptionHours" to subscriptionHours,
+            "subscriptionMinutes" to subscriptionMinutes,
             "darkMode" to darkMode,
             "persian" to persian,
         )
@@ -80,7 +80,10 @@ data class AppSettings(
                 directDomains = m["directDomains"] as? String ?: "",
                 blockDomains = m["blockDomains"] as? String ?: "",
                 autoFastest = m["autoFastest"] as? Boolean ?: true,
-                subscriptionHours = (m["subscriptionHours"] as? Number)?.toInt() ?: 12,
+                // Older versions stored whole hours.
+                subscriptionMinutes = (m["subscriptionMinutes"] as? Number)?.toInt()
+                    ?: (m["subscriptionHours"] as? Number)?.let { it.toInt() * 60 }
+                    ?: 720,
                 darkMode = m["darkMode"] as? Boolean ?: true,
                 persian = m["persian"] as? Boolean ?: false,
             )

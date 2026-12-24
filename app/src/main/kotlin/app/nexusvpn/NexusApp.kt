@@ -15,6 +15,7 @@ import app.nexusvpn.engine.ProbeStore
 import app.nexusvpn.engine.ProfileRepository
 import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.engine.SubscriptionRepository
+import app.nexusvpn.engine.SubscriptionScheduler
 import app.nexusvpn.engine.SubscriptionStore
 import app.nexusvpn.engine.TrafficStore
 import app.nexusvpn.engine.AutoConnector
@@ -62,5 +63,6 @@ class NexusApp : Application() {
             androidContext(this@NexusApp)
             modules(appModule)
         }
+        SubscriptionScheduler.apply(this, SettingsStore(this).load().subscriptionMinutes)
     }
 }

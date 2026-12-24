@@ -62,6 +62,7 @@ import app.nexusvpn.design.NexusRadio
 import app.nexusvpn.design.nexusCheckboxColors
 import app.nexusvpn.design.nexusTextFieldColors
 import app.nexusvpn.engine.SettingsStore
+import app.nexusvpn.engine.SubscriptionScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,11 +111,13 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         }
         item {
             SectionCard(NexusIcons.Gear, R.string.set_general) {
-                SwitchRow(stringResource(R.string.sub_interval_title), s.subscriptionHours > 0) {
-                    update(s.copy(subscriptionHours = if (it) 12 else 0))
+                SwitchRow(stringResource(R.string.sub_interval_title), s.subscriptionMinutes > 0) {
+                    val minutes = if (it) 720 else 0
+                    update(s.copy(subscriptionMinutes = minutes))
+                    SubscriptionScheduler.apply(context, minutes)
                 }
-                if (s.subscriptionHours > 0) {
-                    LinkRow(stringResource(R.string.interval_row), stringResource(R.string.sub_interval_hours, s.subscriptionHours)) {
+                if (s.subscriptionMinutes > 0) {
+                    LinkRow(stringResource(R.string.interval_row), intervalLabel(s.subscriptionMinutes)) {
                         onOpen("settings/interval")
                     }
                 }
@@ -293,20 +296,35 @@ fun RulesScreen(onBack: () -> Unit) {
 @Composable
 fun IntervalScreen(onBack: () -> Unit) {
     val store: SettingsStore = koinInject()
+    val context = LocalContext.current
     var s by remember { mutableStateOf(store.load()) }
-    fun choose(hours: Int) {
-        s = s.copy(subscriptionHours = hours)
+    fun choose(minutes: Int) {
+        s = s.copy(subscriptionMinutes = minutes)
         store.save(s)
+        SubscriptionScheduler.apply(context, minutes)
     }
     Page(stringResource(R.string.sub_interval_title), onBack) {
         item {
             Group {
-                listOf(6, 12, 24).forEach { h -> OptionRow(s.subscriptionHours == h, stringResource(R.string.sub_interval_hours, h)) { choose(h) } }
-                OptionRow(s.subscriptionHours == 0, stringResource(R.string.sub_interval_off)) { choose(0) }
+                listOf(15, 30, 60, 180, 360, 720, 1440).forEach { m ->
+                    OptionRow(s.subscriptionMinutes == m, intervalLabel(m)) { choose(m) }
+                }
+                OptionRow(s.subscriptionMinutes == 0, stringResource(R.string.sub_interval_off)) { choose(0) }
+                Text(
+                    stringResource(R.string.sub_interval_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Nexus.palette.textSecondary,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
             }
         }
     }
 }
+
+@Composable
+private fun intervalLabel(minutes: Int): String =
+    if (minutes < 60) stringResource(R.string.sub_interval_minutes, minutes)
+    else stringResource(R.string.sub_interval_hours, minutes / 60)
 
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit) {

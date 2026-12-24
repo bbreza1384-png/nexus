@@ -69,6 +69,9 @@ import app.nexusvpn.design.NexusIcon
 import app.nexusvpn.design.NexusIcons
 import app.nexusvpn.engine.SettingsStore
 import app.nexusvpn.engine.SubscriptionRepository
+import app.nexusvpn.engine.SubscriptionScheduler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 
 private enum class Dest(val route: String, @StringRes val label: Int, val icon: String) {
@@ -104,9 +107,19 @@ fun NexusRoot() {
     val subscriptions: SubscriptionRepository = koinInject()
     val settings: SettingsStore = koinInject()
     LaunchedEffect(Unit) {
-        // Quietly refresh old subscriptions. Failures are stored on the subscription.
-        val hours = settings.load().subscriptionHours
-        if (hours > 0) runCatching { subscriptions.refreshStale(hours * 3_600_000L) }
+        // Quietly refresh old subscriptions while the app is open. Failures are stored on the subscription.
+        while (true) {
+            val minutes = settings.load().subscriptionMinutes
+            if (minutes > 0) {
+                try {
+                    subscriptions.refreshStale(SubscriptionScheduler.maxAgeMs(minutes))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                }
+            }
+            delay(60_000)
+        }
     }
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()

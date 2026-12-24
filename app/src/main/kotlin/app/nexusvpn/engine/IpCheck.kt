@@ -23,7 +23,19 @@ object IpCheck {
             }
             Result(map["ip"], map["loc"], null)
         } catch (t: Throwable) {
-            Result(null, null, t.message ?: t.javaClass.simpleName)
+            // Some servers (those behind a CDN) cannot reach this address although everything else works.
+            if (reachable()) Result(null, null, null) else Result(null, null, t.message ?: t.javaClass.simpleName)
         }
+    }
+
+    private fun reachable(): Boolean = try {
+        val c = URL("https://www.gstatic.com/generate_204").openConnection() as HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        val code = c.responseCode
+        c.disconnect()
+        code == 204
+    } catch (e: Exception) {
+        false
     }
 }

@@ -36,8 +36,11 @@
     <string name="cancel">لغو</string>
     <string name="cd_share">اشتراک سرور</string>
     <string name="sub_interval_title">به‌روزرسانی خودکار اشتراک‌ها</string>
-    <string name="sub_interval_hours">هر %1$d ساعت (هنگام باز شدن برنامه)</string>
+    <string name="sub_interval_hours">هر %1$d ساعت</string>
+    <string name="sub_interval_minutes">هر %1$d دقیقه</string>
+    <string name="sub_interval_note">وقتی برنامه بسته است، اندروید ممکن است برای صرفه‌جویی باتری آپدیت را عقب بیندازد.</string>
     <string name="sub_interval_off">خاموش</string>
     <string name="about_title">درباره</string>
     <string name="about_text">Nexus %1$s · متن‌باز با مجوز GPL-3.0. موتور اتصال: sing-box (GPL-3.0-or-later).</string>
+    <string name="test_progress">تست %1$d از %2$d</string>
 </resources>

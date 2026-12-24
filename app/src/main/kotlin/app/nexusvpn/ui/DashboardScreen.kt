@@ -152,7 +152,13 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
         when (state) {
             ConnectionState.CONNECTED -> {
                 delay(1500)
-                runIpCheck()
+                // Checked again while it fails, so the warning disappears once traffic goes through.
+                while (true) {
+                    val result = IpCheck.fetch()
+                    ipResult = result
+                    if (result.error == null) break
+                    delay(10_000)
+                }
             }
             ConnectionState.STOPPED, ConnectionState.FAILED -> ipResult = null
             else -> {}

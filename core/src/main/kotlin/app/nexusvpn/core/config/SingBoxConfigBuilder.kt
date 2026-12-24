@@ -6,6 +6,7 @@ object SingBoxConfigBuilder {
     fun build(proxyOutbound: Map<String, Any?>, settings: AppSettings = AppSettings()): String {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
+        applyEarlyData(proxy)
         val dns = settings.dnsServer()
         // Names are resolved through the proxy over TCP (DNS over HTTPS, or plain TCP for a custom server).
         // Plain UDP DNS only works when the proxy server relays UDP, and many servers do not,
@@ -63,5 +64,28 @@ object SingBoxConfigBuilder {
             ),
         )
         return MiniJson.write(config)
+    }
+
+    /**
+     * Xray links put WebSocket early data into the path ("/path?ed=2048"). sing-box would send that literally and
+     * many servers then refuse the connection, so it is turned into sing-box's own settings.
+     */
+    private fun applyEarlyData(proxy: MutableMap<String, Any?>) {
+        val transport = proxy["transport"] as? Map<*, *> ?: return
+        val type = transport["type"]
+        if (type != "ws" && type != "httpupgrade") return
+        val path = transport["path"] as? String ?: return
+        val params = path.substringAfter('?', "").split('&').filter { it.isNotEmpty() }
+        val early = params.firstOrNull { it.startsWith("ed=") } ?: return
+        val rest = params.filterNot { it.startsWith("ed=") }
+        val copy = LinkedHashMap<String, Any?>()
+        transport.forEach { (k, v) -> copy[k.toString()] = v }
+        copy["path"] = path.substringBefore('?') + if (rest.isEmpty()) "" else "?" + rest.joinToString("&")
+        val size = early.removePrefix("ed=").toIntOrNull()
+        if (type == "ws" && size != null && size > 0) {
+            copy["max_early_data"] = size
+            copy["early_data_header_name"] = "Sec-WebSocket-Protocol"
+        }
+        proxy["transport"] = copy
     }
 }

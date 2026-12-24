@@ -3,6 +3,8 @@ package app.nexusvpn.engine
 import app.nexusvpn.core.config.LinkImport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.MalformedURLException
 import java.net.URL
@@ -18,6 +20,11 @@ class SubscriptionRepository(
         data class Done(val added: Int, val duplicates: Int, val skipped: Int, val problems: List<String>) : Outcome
         data class Failed(val reason: Reason, val detail: String? = null) : Outcome
     }
+
+    private val staleLock = Mutex()
+
+    /** Last silent attempt per subscription, so a failing link is not retried every minute. */
+    private val attempts = mutableMapOf<Long, Long>()
 
     fun list(): List<SubscriptionStore.Sub> = store.list()
 
@@ -63,10 +70,13 @@ class SubscriptionRepository(
     }
 
     /** Silent refresh of subscriptions that have not been updated for [maxAgeMs]. Failures are stored on the subscription. */
-    suspend fun refreshStale(maxAgeMs: Long) {
-        val now = System.currentTimeMillis()
+    suspend fun refreshStale(maxAgeMs: Long) = staleLock.withLock {
         for (s in store.list()) {
-            if (now - s.updatedAt > maxAgeMs) refreshSub(s, isNew = false)
+            val now = System.currentTimeMillis()
+            if (now - maxOf(s.updatedAt, attempts[s.id] ?: 0L) > maxAgeMs) {
+                attempts[s.id] = now
+                refreshSub(s, isNew = false)
+            }
         }
     }
 
@@ -86,7 +96,12 @@ class SubscriptionRepository(
             if (!isNew) store.upsert(sub.copy(lastError = "No supported servers"))
             return Outcome.Failed(Reason.EMPTY)
         }
-        val report = withContext(Dispatchers.IO) { profiles.importText(importable, groupOf(sub.id)) }
+        val report = withContext(Dispatchers.IO) {
+            val imported = profiles.importText(importable, groupOf(sub.id))
+            // Like other clients: what the provider no longer lists is removed, so old settings do not pile up.
+            if (imported.added + imported.duplicates > 0) profiles.removeMissing(groupOf(sub.id), importable)
+            imported
+        }
         val total = report.added + report.duplicates
         if (total == 0 && isNew) {
             return Outcome.Failed(Reason.EMPTY, report.failed.firstOrNull())

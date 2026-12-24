@@ -30,6 +30,11 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
 
     private val selectedFile = File(context.noBackupFilesDir, "selected_profile.txt")
 
+    /** Subscription servers the user deleted, so an update does not bring them back. */
+    private val hiddenFile = File(context.noBackupFilesDir, "hidden_servers.txt")
+
+    private fun hidden(): Set<String> = if (hiddenFile.exists()) hiddenFile.readLines().toSet() else emptySet()
+
     fun list(): List<Item> = db.nexusQueries.selectAllProfiles().executeAsList().map {
         Item(it.id, it.name, it.protocol, it.host, it.port.toInt(), it.favorite != 0L)
     }
@@ -96,6 +101,11 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
 
     fun delete(id: Long) {
         val wasSelected = selectedId() == id
+        val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull()
+        val group = row?.groupName
+        if (row != null && group != null && group.startsWith("sub:")) {
+            hiddenFile.appendText(group + " " + row.fingerprint + "\n")
+        }
         db.nexusQueries.deleteProfile(id)
         if (wasSelected) {
             selectedFile.delete()
@@ -146,6 +156,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     private fun insert(
         name: String, protocol: String, host: String, port: Int, config: String, fingerprint: String, group: String?,
     ): Boolean {
+        if (group != null && "$group $fingerprint" in hidden()) return false
         if (db.nexusQueries.profileIdByFingerprint(fingerprint).executeAsOneOrNull() != null) {
             // Already stored. If it has no owner yet, the subscription adopts it.
             if (group != null) db.nexusQueries.claimProfile(group, fingerprint)
@@ -157,8 +168,40 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         return true
     }
 
+    /**
+     * Removes the servers of [group] that are no longer in the subscription [body], which is what was just imported.
+     * A removed server hands its selection and favorite mark to the new server with the same name.
+     */
+    fun removeMissing(group: String, body: String) {
+        val text = body.trim()
+        val keep = if (text.startsWith("{")) {
+            setOf(Fingerprint.sha256(text))
+        } else {
+            LinkImport.parseMany(text).filterIsInstance<ImportItem.Ok>().map { it.fingerprint }.toSet()
+        }
+        if (keep.isEmpty()) return
+        val stale = db.nexusQueries.selectIdsByGroup(group).executeAsList()
+            .mapNotNull { db.nexusQueries.selectProfileById(it).executeAsOneOrNull() }
+            .filter { it.fingerprint !in keep }
+        if (stale.isEmpty()) return
+        val selected = selectedId()
+        val selectedName = stale.firstOrNull { it.id == selected }?.name
+        val favorites = stale.filter { it.favorite != 0L }.map { it.name }.toSet()
+        stale.forEach { db.nexusQueries.deleteProfile(it.id) }
+        val left = list()
+        left.filter { it.name in favorites }.forEach { toggleFavorite(it.id, true) }
+        if (selectedName != null) {
+            selectedFile.delete()
+            (left.firstOrNull { it.name == selectedName } ?: left.firstOrNull())?.let { select(it.id) }
+        }
+    }
+
     /** Removes every server that belongs to [group] and returns how many were removed. */
     fun deleteGroup(group: String): Int {
+        // Deleting a whole subscription also forgets which of its servers were hidden.
+        if (hiddenFile.exists()) {
+            hiddenFile.writeText(hidden().filterNot { it.startsWith("$group ") }.joinToString("") { it + "\n" })
+        }
         val ids = db.nexusQueries.selectIdsByGroup(group).executeAsList()
         if (ids.isEmpty()) return 0
         val selected = selectedId()

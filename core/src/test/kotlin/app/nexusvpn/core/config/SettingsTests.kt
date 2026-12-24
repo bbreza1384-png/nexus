@@ -77,4 +77,23 @@ class SettingsInConfigTest {
         assertTrue(AppSettings.fromJson("{}").autoFastest)
         assertFalse(AppSettings.fromJson(AppSettings(autoFastest = false).toJson()).autoFastest)
     }
+
+    @Test
+    fun oldHourSettingBecomesMinutes() {
+        assertEquals(360, AppSettings.fromJson("""{"subscriptionHours":6}""").subscriptionMinutes)
+        assertEquals(0, AppSettings.fromJson("""{"subscriptionHours":0}""").subscriptionMinutes)
+        assertEquals(15, AppSettings.fromJson(AppSettings(subscriptionMinutes = 15).toJson()).subscriptionMinutes)
+    }
+
+    @Test
+    fun earlyDataInThePathBecomesSingBoxSettings() {
+        val out = mapOf<String, Any?>(
+            "type" to "vless", "server" to "a.example", "server_port" to 443,
+            "transport" to mapOf("type" to "ws", "path" to "/x?ed=2048"),
+        )
+        val config = JsonReader.parse(SingBoxConfigBuilder.build(out)) as Map<*, *>
+        val transport = ((config["outbounds"] as List<*>)[0] as Map<*, *>)["transport"] as Map<*, *>
+        assertEquals("/x", transport["path"])
+        assertEquals(2048L, (transport["max_early_data"] as Number).toLong())
+    }
 }
