@@ -43,6 +43,6 @@ class ProbeStore(context: Context) {
                 "at" to it.testedAt,
             )
         }
-        file.writeText(MiniJson.write(rows))
+        file.writeAtomic(MiniJson.write(rows))
     }
 }

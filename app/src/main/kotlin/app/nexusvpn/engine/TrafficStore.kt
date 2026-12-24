@@ -62,7 +62,7 @@ class TrafficStore(machine: ConnectionStateMachine, context: Context) {
         val cutoff = System.currentTimeMillis() / 3_600_000L - KEEP_HOURS
         hours.keys.removeAll { it < cutoff }
         val rows = hours.values.map { linkedMapOf<String, Any?>("h" to it.hour, "r" to it.received, "s" to it.sent) }
-        runCatching { file.writeText(MiniJson.write(rows)) }
+        runCatching { file.writeAtomic(MiniJson.write(rows)) }
     }
 
     private fun load(): MutableMap<Long, HourUsage> {

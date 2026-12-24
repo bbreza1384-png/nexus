@@ -11,6 +11,6 @@ class SettingsStore(context: Context) {
     fun load(): AppSettings = AppSettings.fromJson(if (file.exists()) file.readText() else null)
 
     fun save(settings: AppSettings) {
-        file.writeText(settings.toJson())
+        file.writeAtomic(settings.toJson())
     }
 }

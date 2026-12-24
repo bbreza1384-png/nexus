@@ -18,7 +18,11 @@ object ImportReader {
     )
 
     fun read(input: String): List<ImportItem> {
-        val detected = FormatDetector.detect(input)
+        val detected = try {
+            FormatDetector.detect(input)
+        } catch (e: StackOverflowError) {
+            return listOf(ImportItem.Failed("Import", "This document is nested too deeply"))
+        }
         val parser = parsers[detected.format]
             ?: return listOf(ImportItem.Failed("Import", FormatDetector.problem(detected.format) ?: "This format is not supported"))
         return try {

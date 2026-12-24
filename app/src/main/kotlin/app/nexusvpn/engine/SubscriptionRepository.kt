@@ -40,6 +40,9 @@ class SubscriptionRepository(
     fun delete(id: Long): Int {
         val removed = profiles.deleteGroup(groupOf(id))
         store.delete(id)
+        // A server another subscription also lists comes back on its next refresh, so make that happen soon.
+        attempts.clear()
+        store.list().forEach { store.upsert(it.copy(updatedAt = 0L)) }
         return removed
     }
 
@@ -108,6 +111,8 @@ class SubscriptionRepository(
             if (!isNew) store.upsert(sub.copy(lastError = problem ?: "No supported servers"))
             return Outcome.Failed(Reason.EMPTY, problem)
         }
+        // Deleted while it was downloading: do not bring it back.
+        if (!isNew && store.list().none { it.id == sub.id }) return Outcome.Failed(Reason.BAD_URL)
         val report = withContext(Dispatchers.IO) {
             val imported = profiles.importText(importable, groupOf(sub.id))
             // Like other clients: what the provider no longer lists is removed, so old settings do not pile up.

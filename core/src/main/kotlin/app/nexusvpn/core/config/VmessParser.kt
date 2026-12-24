@@ -36,9 +36,10 @@ object VmessParser : LinkParser {
             "security" to (field("scy") ?: "auto"),
             "alter_id" to (field("aid")?.toIntOrNull() ?: 0),
         )
+        require(field("tls") != "reality") { "VMess with Reality is not supported" }
         val q = linkedMapOf<String, String>()
         q["security"] = if (field("tls") == "tls") "tls" else "none"
-        (field("sni") ?: field("host"))?.let { q["sni"] = it }
+        (field("sni") ?: field("host")?.substringBefore(',')?.trim())?.let { q["sni"] = it }
         field("alpn")?.let { q["alpn"] = it }
         field("fp")?.let { q["fp"] = it }
         field("net")?.let { q["type"] = it }

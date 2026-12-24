@@ -15,7 +15,7 @@ internal fun tlsBlock(q: Map<String, String>, defaultSecurity: String, warnings:
     val httpLike = transportType == "ws" || transportType == "httpupgrade" || transportType == "http" || transportType == "h2"
     // Like other clients, fall back to the Host header for the TLS server name when the link has no sni.
     val serverName = (q["sni"] ?: q["peer"])?.takeIf { it.isNotEmpty() }
-        ?: q["host"]?.takeIf { it.isNotEmpty() && httpLike }
+        ?: q["host"]?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() && httpLike }
     if (serverName != null) tls["server_name"] = serverName
     var alpn = q["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
     // WebSocket and HTTP upgrade only work over HTTP/1.1. Offering h2 makes the server pick it and the tunnel carries no data.
@@ -25,7 +25,7 @@ internal fun tlsBlock(q: Map<String, String>, defaultSecurity: String, warnings:
     if (security == "reality" || fp != null) {
         tls["utls"] = linkedMapOf<String, Any?>("enabled" to true, "fingerprint" to (fp ?: "chrome"))
     }
-    val insecure = q["allowInsecure"] == "1" || q["allowInsecure"] == "true" || q["insecure"] == "1"
+    val insecure = q["allowInsecure"] == "1" || q["allowInsecure"] == "true" || q["insecure"] == "1" || q["insecure"] == "true"
     if (insecure) {
         tls["insecure"] = true
         warnings += "This link disables certificate verification (allowInsecure)"
@@ -33,6 +33,7 @@ internal fun tlsBlock(q: Map<String, String>, defaultSecurity: String, warnings:
     if (security == "reality") {
         val pbk = q["pbk"].orEmpty()
         require(pbk.isNotEmpty()) { "The Reality link has no public key (pbk)" }
+        if (Base64Lite.decode(pbk)?.size != 32) warnings += "The Reality public key (pbk) looks invalid"
         tls["reality"] = linkedMapOf<String, Any?>(
             "enabled" to true,
             "public_key" to pbk,

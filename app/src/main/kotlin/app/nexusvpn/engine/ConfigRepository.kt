@@ -13,7 +13,7 @@ class ConfigRepository(context: Context) {
     private val file = File(context.noBackupFilesDir, "active_input.txt")
 
     fun save(text: String) {
-        file.writeText(text.trim())
+        file.writeAtomic(text.trim())
     }
 
     fun load(): String? = if (file.exists()) file.readText().takeIf { it.isNotBlank() } else null

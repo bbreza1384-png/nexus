@@ -4,6 +4,7 @@ import android.content.Context
 import app.nexusvpn.core.config.AppSettings
 import app.nexusvpn.core.config.ImportItem
 import app.nexusvpn.core.config.ImportReader
+import app.nexusvpn.core.config.JsonReader
 import app.nexusvpn.core.config.Resolution
 import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.ShareLink
@@ -52,7 +53,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         if (selectedFile.exists()) selectedFile.readText().trim().toLongOrNull() else null
 
     fun select(id: Long) {
-        selectedFile.writeText(id.toString())
+        selectedFile.writeAtomic(id.toString())
     }
 
     fun selected(): Item? {
@@ -159,8 +160,8 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     ): Boolean {
         if (group != null && "$group $fingerprint" in hidden()) return false
         if (db.nexusQueries.profileIdByFingerprint(fingerprint).executeAsOneOrNull() != null) {
-            // Already stored. If it has no owner yet, the subscription adopts it.
-            if (group != null) db.nexusQueries.claimProfile(group, fingerprint)
+            // A server added by hand stays the user's; one from this subscription follows a rename.
+            if (group != null) db.nexusQueries.renameProfile(name, fingerprint, group)
             return false
         }
         db.nexusQueries.insertProfile(
@@ -202,7 +203,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     fun deleteGroup(group: String): Int {
         // Deleting a whole subscription also forgets which of its servers were hidden.
         if (hiddenFile.exists()) {
-            hiddenFile.writeText(hidden().filterNot { it.startsWith("$group ") }.joinToString("") { it + "\n" })
+            hiddenFile.writeAtomic(hidden().filterNot { it.startsWith("$group ") }.joinToString("") { it + "\n" })
         }
         val ids = db.nexusQueries.selectIdsByGroup(group).executeAsList()
         if (ids.isEmpty()) return 0
@@ -216,19 +217,26 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     }
 
     /** The ready-to-run sing-box configuration for the selected server, or null if none is selected. */
-    fun resolved(settings: AppSettings = AppSettings()): Resolution? {
-        val id = selectedId() ?: return null
+    fun resolved(settings: AppSettings = AppSettings(), serverId: Long? = selectedId(), directDns: String = "udp"): Resolution? {
+        val id = serverId ?: return null
         val row = db.nexusQueries.selectProfileById(id).executeAsOneOrNull() ?: return null
         val plain = try {
             SecretBox.decrypt(row.configEncrypted)
         } catch (e: Exception) {
             return Resolution.Error("The saved server could not be decrypted. Remove it and import it again.")
         }
-        if (row.protocol == "json") return Resolution.Ok(plain, "sing-box JSON configuration", emptyList())
+        if (row.protocol == "json") {
+            val inbounds = runCatching { (JsonReader.parse(plain) as Map<*, *>)["inbounds"] as? List<*> }.getOrNull()
+            return if (inbounds.orEmpty().any { (it as? Map<*, *>)?.get("type") == "tun" }) {
+                Resolution.Ok(plain, "sing-box JSON configuration", emptyList())
+            } else {
+                Resolution.Error("This configuration has no tun inbound, so it cannot carry device traffic.")
+            }
+        }
         val stored = StoredProfile.decode(plain)
             ?: return Resolution.Error("The saved server is damaged. Remove it and import it again.")
         return Resolution.Ok(
-            SingBoxConfigBuilder.build(stored.outbound, settings, stored.detours, stored.isEndpoint),
+            SingBoxConfigBuilder.build(stored.outbound, settings, stored.detours, stored.isEndpoint, directDns),
             row.protocol.uppercase() + " · " + row.host + ":" + row.port,
             emptyList(),
         )

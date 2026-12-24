@@ -247,7 +247,10 @@ internal object MiniYaml {
         if (t.length >= 2 && t.first() == '\'' && t.last() == '\'') return t.substring(1, t.length - 1).replace("''", "'")
         if (t.length >= 2 && t.first() == '"' && t.last() == '"') {
             return try {
-                JsonReader.parse(t) as String
+                // YAML writes emoji as \U0001F1E9, which JSON does not know.
+                JsonReader.parse(Regex("""(?<!\\)\\U([0-9a-fA-F]{8})""").replace(t) {
+                    String(Character.toChars(it.groupValues[1].toInt(16)))
+                }) as String
             } catch (e: IllegalArgumentException) {
                 t.substring(1, t.length - 1)
             }

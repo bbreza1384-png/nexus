@@ -140,8 +140,8 @@ fun ServersScreen(onOpen: (String) -> Unit) {
             ServerTester(SocketConnector(), parallelism = 20, attempts = 2, timeoutMs = 2500, gapMs = 100)
                 .testAll(targets, onResult = { r -> results[r.id] = r })
             runCatching { store.save(results.values.toList()) }
-            if (autoOn) {
-                Ranking.fastest(targets.mapNotNull { results[it.id] })?.let {
+            if (autoOn && testRound > 0) {
+                Ranking.fastest(servers.filter { Protocols.canTcpTest(it.protocol) }.mapNotNull { results[it.id] })?.let {
                     repo.select(it.id)
                     selected = it.id
                 }
@@ -456,9 +456,13 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
                 reload()
             }
         } else {
-            report = repo.importText(text)
-            input = ""
-            reload()
+            importing = true
+            scope.launch {
+                report = withContext(Dispatchers.IO) { repo.importText(text) }
+                importing = false
+                input = ""
+                reload()
+            }
         }
     }
 

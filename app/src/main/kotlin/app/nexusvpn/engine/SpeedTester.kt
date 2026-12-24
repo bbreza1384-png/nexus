@@ -36,7 +36,12 @@ object SpeedTester {
         ensureActive()
         val dns = runCatching {
             val start = System.nanoTime()
-            InetAddress.getByName("www.wikipedia.org")
+            // A fresh name each time, so the system cache cannot answer.
+            try {
+                InetAddress.getByName("n${System.nanoTime()}.wikipedia.org")
+            } catch (e: java.net.UnknownHostException) {
+                // A "no such name" answer is still a round trip.
+            }
             (System.nanoTime() - start) / 1_000_000
         }.getOrNull()
         onStep(Step.DOWNLOAD)

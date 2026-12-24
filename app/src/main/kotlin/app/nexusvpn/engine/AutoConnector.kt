@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -81,6 +82,7 @@ class AutoConnector(
                     hardStop(app)
                 }
             } finally {
+                if (!isActive) runCatching { bridge.stop(app) }
                 before?.let { profiles.select(it) }
                 if (isBusy(_phase.value)) _phase.value = Phase.Idle
             }
@@ -141,7 +143,7 @@ class AutoConnector(
             .sortedBy { Ranking.score(snapshot[it.id]) }
         val udpOnly = servers.filter { Protocols.isUdp(it.protocol) }
         val unanswered = testable.filter { snapshot[it.id] == null }
-        return good + udpOnly + unanswered
+        return good + udpOnly + unanswered + servers.filter { it.protocol == "json" }
     }
 
     private suspend fun connectAndVerify(context: Context): Boolean {

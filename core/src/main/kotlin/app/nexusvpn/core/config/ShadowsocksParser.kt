@@ -69,6 +69,9 @@ object ShadowsocksParser : LinkParser {
         val password = creds.substring(colon + 1)
         val hp = LinkUrlParser.splitHostPort(hostPort.trimEnd('/')) ?: throw IllegalArgumentException("The Shadowsocks link has an invalid server address")
         val port = checkedPort(hp.second, "Shadowsocks")
+        require(!method.startsWith("2022-") || password.split(':').all { Base64Lite.decode(it) != null }) {
+            "The Shadowsocks 2022 key is not valid base64"
+        }
         val out = linkedMapOf<String, Any?>(
             "type" to "shadowsocks",
             "tag" to "proxy",
@@ -83,7 +86,7 @@ object ShadowsocksParser : LinkParser {
         }
         if (udpOverTcp) out["udp_over_tcp"] = true
         val warnings = mutableListOf<String>()
-        if (!Ciphers.isDocumented(method)) warnings += "The cipher \"$method\" may not be supported by sing-box"
+        require(Ciphers.isDocumented(method)) { "The cipher \"$method\" is not supported by sing-box" }
         val shadowTls = when {
             usesShadowTlsPlugin -> ShadowTls.fromPlugin(shadowTlsOptions, hp.first, port)
             shadowTlsParameter != null -> ShadowTls.fromParameter(shadowTlsParameter, hp.first, port)

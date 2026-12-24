@@ -50,6 +50,8 @@ class SubscriptionStore(context: Context) {
                 )
             }
         } catch (e: Exception) {
+            // Keep the unreadable file: the next write would otherwise destroy it.
+            runCatching { file.copyTo(File(file.path + ".bak"), overwrite = true) }
             emptyList()
         }
     }
@@ -83,6 +85,8 @@ class SubscriptionStore(context: Context) {
                 "error" to it.lastError,
             )
         }
-        file.writeBytes(SecretBox.encrypt(MiniJson.write(rows)))
+        val tmp = File(file.path + ".tmp")
+        tmp.writeBytes(SecretBox.encrypt(MiniJson.write(rows)))
+        if (!tmp.renameTo(file)) throw java.io.IOException("Could not save subscriptions")
     }
 }

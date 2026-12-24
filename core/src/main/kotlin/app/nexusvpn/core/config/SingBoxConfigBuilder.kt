@@ -8,6 +8,7 @@ object SingBoxConfigBuilder {
         settings: AppSettings = AppSettings(),
         detours: List<Map<String, Any?>> = emptyList(),
         isEndpoint: Boolean = false,
+        directDns: String = "udp",
     ): String {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
@@ -40,7 +41,7 @@ object SingBoxConfigBuilder {
             "dns" to linkedMapOf<String, Any?>(
                 "servers" to listOf(
                     linkedMapOf<String, Any?>("type" to remoteDnsType, "tag" to "dns-remote", "server" to dns, "detour" to "proxy"),
-                    linkedMapOf<String, Any?>("type" to "udp", "tag" to "dns-direct", "server" to dns),
+                    linkedMapOf<String, Any?>("type" to directDns, "tag" to "dns-direct", "server" to dns),
                 ),
                 "final" to "dns-remote",
                 "strategy" to (if (settings.ipv6) "prefer_ipv4" else "ipv4_only"),
@@ -56,7 +57,8 @@ object SingBoxConfigBuilder {
                     linkedMapOf<String, Any?>("protocol" to "dns", "action" to "hijack-dns"),
                     // QUIC (HTTP/3) needs UDP. If the server cannot relay it, apps wait for a timeout before falling back to TCP.
                     // Rejecting it makes them switch to TCP immediately.
-                    linkedMapOf<String, Any?>("network" to "udp", "port" to listOf(443), "action" to "reject"),
+                    linkedMapOf<String, Any?>("network" to "udp", "port" to listOf(443), "action" to "reject")
+                        .takeUnless { Protocols.isUdp(proxy["type"].toString()) },
                     linkedMapOf<String, Any?>("ip_is_private" to true, "outbound" to "direct"),
                     AppSettings.domains(settings.blockDomains).takeIf { it.isNotEmpty() }
                         ?.let { linkedMapOf<String, Any?>("domain_suffix" to it, "action" to "reject") },

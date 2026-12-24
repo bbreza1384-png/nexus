@@ -44,8 +44,10 @@ data class AppSettings(
 
     companion object {
         /** Splits user text into clean domain suffixes. */
-        fun domains(text: String): List<String> = text.split(',', ' ', '\n')
-            .map { it.trim().lowercase().removePrefix("*.").removePrefix(".") }
+        fun domains(text: String): List<String> = text.split(',', '،', '؛', ' ', '\n')
+            .map { it.trim().lowercase() }
+            .map { if ("://" in it) it.substringAfter("://").substringBefore('/') else it }
+            .map { it.removePrefix("*.").removePrefix(".") }
             .filter { it.isNotEmpty() && '/' !in it && ':' !in it }
             .distinct()
 
@@ -54,7 +56,10 @@ data class AppSettings(
         fun isValidDns(text: String): Boolean {
             val s = text.trim()
             if (ipv4.matches(s)) return true
-            return s.count { it == ':' } >= 2 &&
+            val groups = s.split(':')
+            return groups.size >= 3 && ":::" !in s && s.split("::").size <= 2 &&
+                ("::" in s || groups.size == if ('.' in s) 7 else 8) &&
+                groups.all { it.length <= 4 || '.' in it } &&
                 s.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
         }
 

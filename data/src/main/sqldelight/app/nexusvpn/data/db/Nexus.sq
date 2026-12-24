@@ -47,6 +47,9 @@ SELECT id FROM profile WHERE groupName = ?;
 deleteProfilesByGroup:
 DELETE FROM profile WHERE groupName = ?;
 
+renameProfile:
+UPDATE profile SET name = ? WHERE fingerprint = ? AND groupName = ?;
+
 claimProfile:
 UPDATE profile SET groupName = ? WHERE fingerprint = ? AND groupName IS NULL;
 

@@ -81,6 +81,12 @@ class NexusVpnService : VpnService() {
     @Volatile private var activeConfig: String? = null
     @Volatile private var monitorJob: Job? = null
 
+    @Volatile private var applied: Pair<Long?, AppSettings>? = null
+
+    /** What the tunnel is built from; UI-only settings do not count. */
+    private fun wanted(): Pair<Long?, AppSettings> = repo.selectedId() to
+        effectiveSettings().copy(darkMode = true, persian = false, autoFastest = true, subscriptionMinutes = 0)
+
     private val handler = object : CommandServerHandler {
         override fun connectSSHAgent(): Int = throw UnsupportedOperationException("not supported")
 
@@ -111,14 +117,20 @@ class NexusVpnService : VpnService() {
         }
     }
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.setLocale(java.util.Locale(if (SettingsStore(newBase).load().persian) "fa" else "en"))
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             // SERVICE_INTERFACE: started by Android's Always-on VPN.
-            ACTION_START, SERVICE_INTERFACE -> startEngine()
+            null, ACTION_START, SERVICE_INTERFACE -> startEngine()
             ACTION_STOP -> stopEngine()
             else -> if (bridge.machine.state.value == ConnectionState.STOPPED) stopSelf()
         }
-        return START_NOT_STICKY
+        return if (intent?.action == ACTION_STOP) START_NOT_STICKY else START_STICKY
     }
 
     override fun onRevoke() {
@@ -151,8 +163,9 @@ class NexusVpnService : VpnService() {
     }
 
     /** Resolves the configuration, starts libbox and opens the tunnel. Throws on any failure. */
-    private fun startCore() {
-        val resolved = repo.resolved(effectiveSettings()) ?: throw IllegalStateException("No configuration saved")
+    private fun startCore(serverId: Long? = null, directDns: String = "udp") {
+        applied = wanted()
+        val resolved = repo.resolved(effectiveSettings(), serverId ?: repo.selectedId(), directDns) ?: throw IllegalStateException("No configuration saved")
         val config = when (resolved) {
             is Resolution.Ok -> resolved.configJson
             is Resolution.Error -> throw IllegalStateException(resolved.message)
@@ -193,6 +206,8 @@ class NexusVpnService : VpnService() {
             logger.e(TAG, "engine start failed: ${t.message}", t)
             bridge.setError(Redactor.redact(t.message ?: t.javaClass.simpleName))
             cleanup()
+            // The user pressed stop meanwhile: the stop job finishes the job.
+            if (m.state.value == ConnectionState.STOPPING) return
             m.dispatch(ConnectionEvent.ErrorOccurred)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -265,6 +280,16 @@ class NexusVpnService : VpnService() {
         monitorJob?.cancel()
         monitorJob = scope.launch {
             val tracker = HealthTracker()
+            launch {
+                var seen = applied
+                while (isActive) {
+                    delay(1_500)
+                    val now = wanted()
+                    // Stable for two ticks, so typing in a rules field does not restart on every key.
+                    if (now != applied && now == seen && bridge.machine.state.value == ConnectionState.CONNECTED) reconnect()
+                    seen = now
+                }
+            }
             while (isActive) {
                 val wait = if (tracker.consecutiveFailures == 0) 20_000L else 8_000L
                 val nudged = withTimeoutOrNull(wait) {
@@ -281,8 +306,11 @@ class NexusVpnService : VpnService() {
     }
 
     /** Sends a real request through the tunnel. Returns false if it does not complete normally. */
-    private fun healthCheck(): Boolean = try {
-        val c = URL("https://www.gstatic.com/generate_204").openConnection() as HttpURLConnection
+    private fun healthCheck(): Boolean =
+        probe("https://www.gstatic.com/generate_204") || probe("https://cp.cloudflare.com/generate_204")
+
+    private fun probe(url: String): Boolean = try {
+        val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 5_000
         c.readTimeout = 5_000
         c.instanceFollowRedirects = false
@@ -316,7 +344,8 @@ class NexusVpnService : VpnService() {
                 if (m.state.value != ConnectionState.RECONNECTING) return
                 cleanup(keepTunnel = true)
                 try {
-                    startCore()
+                    // If plain DNS for the server name is tampered with, every second attempt uses DNS over HTTPS.
+                    startCore(directDns = if (i % 2 == 1) "https" else "udp")
                     if (!healthCheck()) {
                         delay(1_500)
                         if (!healthCheck()) throw IllegalStateException("no connectivity after restart")
@@ -356,11 +385,11 @@ class NexusVpnService : VpnService() {
                 if (m.state.value != ConnectionState.RECONNECTING) return false
                 delay(1_000)
             }
-            if (m.state.value != ConnectionState.RECONNECTING) return false
+            if (m.state.value != ConnectionState.RECONNECTING) break
             cleanup(keepTunnel = true)
-            repo.select(id)
             try {
-                startCore()
+                // The user's own selection stays as it is; only this session uses the other server.
+                startCore(serverId = id)
                 if (!healthCheck()) {
                     delay(1_500)
                     if (!healthCheck()) throw IllegalStateException("no connectivity")
@@ -374,7 +403,6 @@ class NexusVpnService : VpnService() {
                 logger.w(TAG, "failover attempt failed: ${t.message}")
             }
         }
-        repo.select(original)
         return false
     }
 

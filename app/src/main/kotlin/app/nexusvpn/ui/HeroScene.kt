@@ -98,7 +98,9 @@ internal fun HeroScene(phase: OrbPhase, ringRadius: Dp, modifier: Modifier = Mod
     )
     // Seconds of animation. Only the draw step reads it, so frames do not recompose the screen.
     val time = remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val animate = phase == OrbPhase.ONLINE || phase == OrbPhase.WORKING
+    LaunchedEffect(animate) {
+        if (!animate) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }

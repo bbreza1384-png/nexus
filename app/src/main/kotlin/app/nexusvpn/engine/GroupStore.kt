@@ -20,7 +20,7 @@ class GroupStore(context: Context) {
     fun assign(id: Long, name: String): Map<Long, String> {
         val all = LinkedHashMap(load())
         if (name.isBlank()) all.remove(id) else all[id] = name.trim().take(30)
-        file.writeText(MiniJson.write(all.mapKeys { it.key.toString() }))
+        file.writeAtomic(MiniJson.write(all.mapKeys { it.key.toString() }))
         return all
     }
 }

@@ -56,7 +56,7 @@ class LabStore(context: Context) {
                 "loss" to it.lossPercent, "dns" to it.dnsMs, "down" to it.downMbps, "up" to it.upMbps,
             )
         }
-        file.writeText(MiniJson.write(rows))
+        file.writeAtomic(MiniJson.write(rows))
         return all
     }
 }
@@ -81,7 +81,7 @@ class ConnectionHistory(machine: ConnectionStateMachine, context: Context) {
                 if (s == ConnectionState.STOPPED || s == ConnectionState.FAILED) baseline = null
                 val all = (listOf(Event(System.currentTimeMillis(), s)) + _events.value).take(50)
                 _events.value = all
-                runCatching { file.writeText(all.joinToString("\n") { "${it.at} ${it.state.name}" }) }
+                runCatching { file.writeAtomic(all.joinToString("\n") { "${it.at} ${it.state.name}" }) }
             }
         }
     }

@@ -38,9 +38,12 @@ class ServerTester(
         onResult: (ProbeResult) -> Unit = {},
     ): List<ProbeResult> = coroutineScope {
         val gate = Semaphore(parallelism)
+        val all = this
         targets.map { t ->
             async {
                 gate.withPermit {
+                    // A permit freed by a cancelled sibling must not start a new probe.
+                    all.ensureActive()
                     val r = probe(t, now)
                     onResult(r)
                     r
