@@ -234,7 +234,7 @@ object ShareLink {
 
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-    private fun base64(text: String): String {
+    internal fun base64(text: String): String {
         val bytes = text.toByteArray(Charsets.UTF_8)
         val out = StringBuilder()
         var buffer = 0

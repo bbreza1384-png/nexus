@@ -31,3 +31,16 @@ A profile with neither is stored exactly as a plain outbound, so older records k
 | `ss://` with `shadow-tls` (plugin or parameter) | `shadowsocks` with a `shadowtls` detour | TCP only unless `uot=1`. A bare `shadowtls://` is refused. |
 | `ssr://` with `origin` + `plain` | `shadowsocks` | Any other SSR protocol or obfs is refused. |
 | `brook://`, `kcp`/`mkcp`, `xhttp`/`splithttp` | refused | Not in sing-box 1.14.7. KCP and XHTTP are transports, not protocols. |
+
+## Phase 5 formats
+`ClashParser`, `XrayParser`, `SurgeParser` and `QuantumultParser` rewrite each entry as a share link (`Foreign.kt`),
+so the link parsers stay the only protocol converters. Settings that are not read are listed in a warning.
+
+| Format | Imported | Not imported |
+|---|---|---|
+| Clash / Meta (YAML or JSON) | `proxies` | rules, groups, providers, `dialer-proxy`, snell |
+| Xray JSON (object or list) | server outbounds | routing, DNS, mux, fragment, chains, KCP, XHTTP |
+| Surge / Shadowrocket `.conf` | `[Proxy]` lines | rules, groups, WireGuard sections, snell, TUIC v4 |
+| Quantumult X | `[server_local]` or bare lines | SSR, SOCKS over TLS |
+| V2RayN / Shadowrocket links | share links, base64 lists, URI and Shadowrocket forms of VMess/VLESS | |
+| QR image | any of the above that fits in one QR code | multi-part QR |

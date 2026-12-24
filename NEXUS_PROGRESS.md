@@ -4,7 +4,7 @@
 - [x] فاز ۲: زیرساخت Parser مرکزی → `docs/architecture/parsers.md`
 - [x] فاز ۳: TUIC، WireGuard، Hysteria 1، AnyTLS
 - [x] فاز ۴: پروتکل‌های تکمیلی
-- [ ] فاز ۵: فرمت‌ها، Subscription و QR
+- [x] فاز ۵: فرمت‌ها، Subscription و QR
 - [ ] فاز ۶: یکپارچه‌سازی و گزارش نهایی
 
 ## انجام‌شده در فاز ۲
@@ -25,6 +25,12 @@
 - لینک و کلید SSH در پیام‌های خطا پنهان می‌شود (`Redactor`).
 - فایل‌های جدید: `HttpProxyParser`، `SshParser`، `ShadowTls`، `SsrParser`، `UnsupportedParser`.
 
+## انجام‌شده در فاز ۵
+- Clash/Meta، Xray JSON، Surge، Quantumult X، لینک‌های Shadowrocket و VMess به شکل URI.
+- اشتراک با همه فرمت‌های بالا، و خواندن QR از تصویر.
+- سقف فایل ورودی ۴ مگابایت.
+- فقط سرورها وارد می‌شوند، نه قوانین و گروه‌ها و DNS.
+
 ## محدودیت‌ها
 - Hysteria 1 بدون `upmbps` و `downmbps` رد می‌شود (موتور بدون آن‌ها اجرا نمی‌شود).
 - AmneziaWG، TUIC v4 و Hysteria faketcp / wechat-video پشتیبانی نمی‌شوند.
@@ -37,3 +43,4 @@
 - فاز ۴: پکیج `config`، `Logging` و کد تست‌های config کامپایل شدند؛ تستی اجرا نشد.
 - `core` و کد تست‌ها کامپایل شدند؛ تستی اجرا نشد. اتصال هیچ پروتکلی آزمایش نشده است.
 - فایل‌های UI و `AutoConnector` کامپایل نشده‌اند.
+- فاز ۵: پکیج `config` و تست‌های آن کامپایل شدند؛ تست فاز ۵ اجرا نشد. `app` در اینجا کامپایل نشده است.

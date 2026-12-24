@@ -11,6 +11,10 @@ object ImportReader {
         InputFormat.SHARE_LINKS to DocumentParser { LinkImport.parseMany(it) },
         InputFormat.SING_BOX_JSON to DocumentParser { listOf(fullConfig(it)) },
         InputFormat.WIREGUARD_CONF to DocumentParser { listOf(wireGuard(it)) },
+        InputFormat.CLASH_YAML to ClashParser,
+        InputFormat.XRAY_JSON to XrayParser,
+        InputFormat.SURGE to SurgeParser,
+        InputFormat.QUANTUMULT_X to QuantumultParser,
     )
 
     fun read(input: String): List<ImportItem> {

@@ -5,7 +5,16 @@ object VmessParser : LinkParser {
 
     override fun parse(link: String): NexusProfile {
         val t = link
+        ShadowrocketLink.read(t)?.let { s ->
+            return fromQuery(s.id, s.host, s.port, s.name, s.query + ("encryption" to s.method))
+        }
         val body = t.substring(8).substringBefore('#').trim()
+        // The URI form: vmess://uuid@host:port?type=..&security=..
+        if ('@' in body) {
+            val u = LinkUrlParser.parse(t) ?: throw IllegalArgumentException("The VMess link is malformed")
+            val id = LinkUrlParser.percentDecode(u.userInfo.orEmpty())
+            return fromQuery(id, u.host, checkedPort(u.port, "VMess"), u.fragment, u.query)
+        }
         val json = Base64Lite.decodeToString(body) ?: throw IllegalArgumentException("The VMess link is malformed")
         val parsed = try {
             JsonReader.parse(json)
@@ -46,5 +55,24 @@ object VmessParser : LinkParser {
         transportBlock(tq)?.let { out["transport"] = it }
         if (field("net") == "grpc" && field("type") == "multi") warnings += "gRPC multi mode is not supported by sing-box"
         return ParsedLink("vmess", server, port, field("ps"), out, warnings)
+    }
+
+    private fun fromQuery(id: String, server: String, port: Int, name: String?, q: Map<String, String>): NexusProfile {
+        require(id.isNotEmpty()) { "The VMess link has no user id" }
+        val warnings = mutableListOf<String>()
+        val out = linkedMapOf<String, Any?>(
+            "type" to "vmess",
+            "tag" to "proxy",
+            "server" to server,
+            "server_port" to port,
+            "uuid" to id,
+            "security" to (q.first("encryption") ?: "auto"),
+            "alter_id" to (q.first("aid", "alterId")?.toIntOrNull() ?: 0),
+        )
+        require(q["security"] != "reality") { "VMess with Reality is not supported" }
+        tlsBlock(q, "none", warnings)?.let { out["tls"] = it }
+        transportBlock(q)?.let { out["transport"] = it }
+        warnIgnored(q, TLS_TRANSPORT_PARAMS + setOf("encryption", "aid", "alterId"), warnings)
+        return NexusProfile("vmess", server, port, name, out, warnings)
     }
 }

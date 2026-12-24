@@ -474,6 +474,17 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
         }
     }
 
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val text = withContext(Dispatchers.IO) { readQrImage(context, uri) }
+            if (text == null) {
+                report = ProfileRepository.ImportReport(0, 0, listOf(context.getString(R.string.import_qr_error)))
+            } else {
+                importNow(text)
+            }
+        }
+    }
+
     fun checkAll() {
         auto.checkAll(context, servers.map { it.id })
     }
@@ -593,6 +604,12 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                NexusGhostButton(
+                    text = stringResource(R.string.import_qr_image),
+                    onClick = { imagePicker.launch("image/*") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 val r = report
                 if (r != null) {
                     Spacer(Modifier.height(12.dp))
@@ -890,7 +907,7 @@ private fun readTextFile(context: Context, uri: Uri): String? = runCatching {
     }
 }.getOrNull()
 
-private const val MAX_FILE_BYTES = 1024 * 1024
+private const val MAX_FILE_BYTES = 4 * 1024 * 1024
 
 private fun verdictText(v: ServerVerdict) = when (v) {
     ServerVerdict.DNS_FAILED -> R.string.doctor_dns

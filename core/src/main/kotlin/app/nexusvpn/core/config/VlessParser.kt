@@ -4,7 +4,10 @@ object VlessParser : LinkParser {
     override val schemes = listOf("vless")
 
     override fun parse(link: String): NexusProfile {
-        val t = link
+        // Shadowrocket writes these links differently.
+        val t = ShadowrocketLink.read(link)?.let { s ->
+            Links.build("vless", s.id, null, s.host, s.port.toString(), s.query - "aid", s.name.orEmpty())
+        } ?: link
         val u = LinkUrlParser.parse(t) ?: throw IllegalArgumentException("The VLESS link is malformed")
         val uuid = LinkUrlParser.percentDecode(u.userInfo ?: "")
         require(uuid.isNotBlank()) { "The VLESS link has no user id" }

@@ -101,8 +101,7 @@ class SubscriptionRepository(
         val detected = FormatDetector.detect(fetched.body)
         val importable = when (detected.format) {
             InputFormat.SHARE_LINKS -> LinkImport.subscriptionLines(detected.text).joinToString("\n")
-            InputFormat.SING_BOX_JSON, InputFormat.WIREGUARD_CONF -> detected.text
-            else -> ""
+            else -> if (FormatDetector.problem(detected.format) == null) detected.text else ""
         }
         if (importable.isBlank()) {
             val problem = FormatDetector.problem(detected.format)
