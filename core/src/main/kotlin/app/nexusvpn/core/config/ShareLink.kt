@@ -3,6 +3,29 @@ package app.nexusvpn.core.config
 /** Turns a stored outbound back into a share link that [ProxyLinkParser] understands. */
 object ShareLink {
 
+    /** Like [of] for a stored profile. Returns null for a chain that has no link form. */
+    fun of(name: String, profile: StoredProfile): String? {
+        if (profile.detours.isEmpty()) return of(name, profile.outbound)
+        val main = profile.outbound
+        val wrapper = profile.detours.singleOrNull() ?: return null
+        if (main["type"] != "shadowsocks" || wrapper["type"] != "shadowtls") return null
+        val server = wrapper["server"]?.toString() ?: return null
+        val port = wrapper["server_port"]?.toString() ?: return null
+        val tls = wrapper["tls"] as? Map<*, *> ?: return null
+        val host = tls["server_name"]?.toString() ?: return null
+        val password = wrapper["password"]?.toString()
+        // ';' separates plugin options, so such a value cannot be written.
+        if (';' in host || password?.contains(';') == true) return null
+        val options = mutableListOf("shadow-tls", "host=$host")
+        password?.let { options += "password=$it" }
+        options += "version=" + wrapper["version"]
+        (tls["utls"] as? Map<*, *>)?.get("fingerprint")?.let { options += "fingerprint=$it" }
+        val address = (if (':' in server) "[$server]" else server) + ":" + port
+        val user = base64(str(main, "method") + ":" + str(main, "password"))
+        val uot = if (main["udp_over_tcp"] == true) "&uot=1" else ""
+        return "ss://$user@$address/?plugin=" + encode(options.joinToString(";")) + uot + "#" + encode(name)
+    }
+
     /** Returns null when the outbound type has no link format. */
     fun of(name: String, outbound: Map<*, *>): String? {
         if (outbound["type"] == "wireguard") return wireGuard(name, outbound)
@@ -83,6 +106,34 @@ object ShareLink {
                 }
                 quicTlsQuery(outbound, q, "peer")
                 "hysteria://" + address + query(q) + fragment
+            }
+            "http" -> {
+                val user = outbound["username"]?.toString()
+                val password = outbound["password"]?.toString()
+                val auth = when {
+                    user == null -> ""
+                    password == null -> encode(user) + "@"
+                    else -> encode(user) + ":" + encode(password) + "@"
+                }
+                val q = linkedMapOf<String, String>()
+                val secure = outbound["tls"] != null
+                if (secure) {
+                    tlsQuery(outbound, q)
+                    q.remove("security")
+                }
+                (if (secure) "https://" else "http://") + auth + address + query(q) + fragment
+            }
+            "ssh" -> {
+                val password = outbound["password"]?.toString()
+                val auth = encode(str(outbound, "user")) + (password?.let { ":" + encode(it) } ?: "") + "@"
+                fun joined(v: Any?) = if (v is List<*>) v.joinToString(",") else v?.toString()
+                val q = linkedMapOf<String, String>()
+                joined(outbound["private_key"])?.let { q["private_key"] = it }
+                outbound["private_key_passphrase"]?.let { q["private_key_passphrase"] = it.toString() }
+                joined(outbound["host_key"])?.let { q["host_key"] = it }
+                joined(outbound["host_key_algorithms"])?.let { q["host_key_algorithms"] = it }
+                outbound["client_version"]?.let { q["client_version"] = it.toString() }
+                "ssh://" + auth + address + query(q) + fragment
             }
             "anytls" -> {
                 val q = linkedMapOf<String, String>()

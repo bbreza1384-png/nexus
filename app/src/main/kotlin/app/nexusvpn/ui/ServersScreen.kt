@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import app.nexusvpn.core.config.HttpProxyParser
 import app.nexusvpn.core.config.Protocols
 import app.nexusvpn.core.config.CountryGuess
 import app.nexusvpn.design.FlagBadge
@@ -437,9 +438,9 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
         val text = raw.trim()
         if (text.isEmpty() || importing) return
         val isLink = (text.startsWith("https://", ignoreCase = true) || text.startsWith("http://", ignoreCase = true)) &&
-            text.none { it.isWhitespace() }
+            text.none { it.isWhitespace() } && !HttpProxyParser.looksLikeProxy(text)
         if (isLink) {
-            // A web link is a subscription: download it and add every server it lists.
+            // A web link that is not an HTTP proxy is a subscription: download it and add every server it lists.
             importing = true
             scope.launch {
                 val outcome = subscriptions.add(text, allowHttp = false)

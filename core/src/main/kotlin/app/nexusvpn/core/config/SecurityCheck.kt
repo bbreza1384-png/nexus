@@ -10,7 +10,7 @@ object SecurityCheck {
         val hasTls = tls?.get("enabled") == true
         if (tls?.get("insecure") == true) result.add(Issue.NO_CERTIFICATE_CHECK)
         val plain = when (outbound["type"]) {
-            "vless", "trojan" -> !hasTls
+            "vless", "trojan", "http" -> !hasTls
             "vmess" -> !hasTls && outbound["security"] in listOf("none", "zero")
             "shadowsocks" -> outbound["method"] in listOf("none", "plain")
             "socks" -> true

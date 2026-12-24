@@ -13,6 +13,7 @@ object LinkParsers {
     val all: List<LinkParser> = listOf(
         VlessParser, TrojanParser, ShadowsocksParser, VmessParser, SocksParser, Hysteria2Parser,
         TuicParser, HysteriaParser, AnyTlsParser, WireGuardParser,
+        HttpProxyParser, SshParser, SsrParser, UnsupportedParser,
     )
 
     fun find(link: String): LinkParser? {

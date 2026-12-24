@@ -3,7 +3,7 @@
 - [x] فاز ۱: بررسی سورس → `NEXUS_IMPORT_AUDIT.md`
 - [x] فاز ۲: زیرساخت Parser مرکزی → `docs/architecture/parsers.md`
 - [x] فاز ۳: TUIC، WireGuard، Hysteria 1، AnyTLS
-- [ ] فاز ۴: پروتکل‌های تکمیلی
+- [x] فاز ۴: پروتکل‌های تکمیلی
 - [ ] فاز ۵: فرمت‌ها، Subscription و QR
 - [ ] فاز ۶: یکپارچه‌سازی و گزارش نهایی
 
@@ -18,11 +18,22 @@
 - خروجی لینک برای هر چهار پروتکل (وایرگارد چند-peer لینک ندارد).
 - پروتکل‌های UDP از تست TCP کنار گذاشته می‌شوند (`Protocols`).
 
+## انجام‌شده در فاز ۴
+- پروکسی `http://` و `https://`، `ssh://`، ShadowTLS همراه Shadowsocks (با `detour`) و خروجی لینک آن‌ها.
+- `ssr://` فقط حالت `origin` + `plain` (به‌صورت Shadowsocks).
+- Brook، KCP، XHTTP و SSR واقعی با پیام روشن رد می‌شوند.
+- لینک و کلید SSH در پیام‌های خطا پنهان می‌شود (`Redactor`).
+- فایل‌های جدید: `HttpProxyParser`، `SshParser`، `ShadowTls`، `SsrParser`، `UnsupportedParser`.
+
 ## محدودیت‌ها
 - Hysteria 1 بدون `upmbps` و `downmbps` رد می‌شود (موتور بدون آن‌ها اجرا نمی‌شود).
 - AmneziaWG، TUIC v4 و Hysteria faketcp / wechat-video پشتیبانی نمی‌شوند.
 - DNS و ListenPort فایل وایرگارد اعمال نمی‌شوند (هشدار داده می‌شود).
 
+- HTTP و SSH و ShadowTLS (بدون `uot`) فقط TCP هستند.
+- پروکسی HTTP با مسیر (path) یا هدر سفارشی از لینک وارد نمی‌شود.
+
 ## بررسی‌ها
+- فاز ۴: پکیج `config`، `Logging` و کد تست‌های config کامپایل شدند؛ تستی اجرا نشد.
 - `core` و کد تست‌ها کامپایل شدند؛ تستی اجرا نشد. اتصال هیچ پروتکلی آزمایش نشده است.
 - فایل‌های UI و `AutoConnector` کامپایل نشده‌اند.

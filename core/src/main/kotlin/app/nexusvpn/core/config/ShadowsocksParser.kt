@@ -14,18 +14,31 @@ object ShadowsocksParser : LinkParser {
         }
         var plugin: String? = null
         var pluginOpts: String? = null
+        var shadowTlsOptions: String? = null
+        var usesShadowTlsPlugin = false
+        var shadowTlsParameter: String? = null
+        var udpOverTcp = false
         val qm = rest.indexOf('?')
         if (qm >= 0) {
             val query = rest.substring(qm + 1)
             rest = rest.substring(0, qm)
-            val raw = query.split('&').firstOrNull { it.startsWith("plugin=") }
+            val parameters = query.split('&')
+            shadowTlsParameter = parameters.firstOrNull { it.startsWith("shadow-tls=") }
+                ?.let { LinkUrlParser.percentDecode(it.removePrefix("shadow-tls=")) }
+            udpOverTcp = parameters.any { it == "uot=1" || it == "udp-over-tcp=true" }
+            val raw = parameters.firstOrNull { it.startsWith("plugin=") }
             if (raw != null) {
                 val value = LinkUrlParser.percentDecode(raw.removePrefix("plugin="))
                 val pluginName = value.substringBefore(';').trim()
                 pluginOpts = value.substringAfter(';', "").takeIf { it.isNotEmpty() }
-                plugin = when (pluginName) {
-                    "obfs-local", "simple-obfs" -> "obfs-local"
-                    "v2ray-plugin" -> "v2ray-plugin"
+                when (pluginName) {
+                    "obfs-local", "simple-obfs" -> plugin = "obfs-local"
+                    "v2ray-plugin" -> plugin = "v2ray-plugin"
+                    "shadow-tls" -> {
+                        usesShadowTlsPlugin = true
+                        shadowTlsOptions = pluginOpts
+                        pluginOpts = null
+                    }
                     else -> throw IllegalArgumentException("Shadowsocks plugin \"$pluginName\" is not supported yet")
                 }
             }
@@ -68,6 +81,26 @@ object ShadowsocksParser : LinkParser {
             out["plugin"] = plugin
             if (pluginOpts != null) out["plugin_opts"] = pluginOpts
         }
-        return ParsedLink("shadowsocks", hp.first, port, name, out, emptyList())
+        if (udpOverTcp) out["udp_over_tcp"] = true
+        val shadowTls = when {
+            usesShadowTlsPlugin -> ShadowTls.fromPlugin(shadowTlsOptions, hp.first, port)
+            shadowTlsParameter != null -> ShadowTls.fromParameter(shadowTlsParameter, hp.first, port)
+            else -> null
+        } ?: return ParsedLink("shadowsocks", hp.first, port, name, out, emptyList())
+
+        require(plugin == null) { "ShadowTLS cannot be combined with another Shadowsocks plugin" }
+        // The address people connect to is the ShadowTLS one.
+        out["server"] = shadowTls.server
+        out["server_port"] = shadowTls.port
+        out["detour"] = ShadowTls.TAG
+        val warnings = mutableListOf<String>()
+        if (!udpOverTcp) {
+            out["network"] = "tcp"
+            warnings += "ShadowTLS carries TCP only, so UDP traffic will not work"
+        }
+        return NexusProfile(
+            "shadowsocks", shadowTls.server, shadowTls.port, name, out, warnings,
+            detours = listOf(ShadowTls.outbound(shadowTls)),
+        )
     }
 }

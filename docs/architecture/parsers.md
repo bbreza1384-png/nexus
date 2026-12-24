@@ -22,3 +22,12 @@ Add a case to `FormatDetector` (and remove its message from `problem`), then an 
 `NexusProfile.outbound` is the main sing-box object with tag `proxy`.
 `detours` are extra outbounds it dials through; `isEndpoint` places the main object under `endpoints`.
 A profile with neither is stored exactly as a plain outbound, so older records keep working.
+
+## Phase 4 protocols
+| Input | Result | Limits |
+|---|---|---|
+| `http://`, `https://` proxy | `http` outbound | TCP only. Needs a port, no path, and a user or a `#name`; otherwise it is a subscription. |
+| `ssh://` | `ssh` outbound | TCP only. No official link format. Without `host_key` the server is not verified. |
+| `ss://` with `shadow-tls` (plugin or parameter) | `shadowsocks` with a `shadowtls` detour | TCP only unless `uot=1`. A bare `shadowtls://` is refused. |
+| `ssr://` with `origin` + `plain` | `shadowsocks` | Any other SSR protocol or obfs is refused. |
+| `brook://`, `kcp`/`mkcp`, `xhttp`/`splithttp` | refused | Not in sing-box 1.14.7. KCP and XHTTP are transports, not protocols. |

@@ -63,6 +63,8 @@ internal fun transportBlock(q: Map<String, String>): Map<String, Any?>? {
         "http", "h2" -> linkedMapOf<String, Any?>("type" to "http", "path" to path).also {
             if (host != null) it["host"] = listOf(host)
         }
+        "kcp", "mkcp" -> throw IllegalArgumentException("mKCP is an Xray transport that sing-box does not have")
+        "xhttp", "splithttp" -> throw IllegalArgumentException("XHTTP is an Xray transport that sing-box does not have")
         else -> throw IllegalArgumentException("Transport \"$type\" is not supported yet")
     }
 }
