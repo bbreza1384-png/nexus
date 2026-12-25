@@ -149,7 +149,10 @@ jobs:
         run: |
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
-          test -f apk/lib/arm64-v8a/libgojni.so || { echo "::error::sing-box library missing"; exit 1; }
+          unzip -Z1 "$GITHUB_WORKSPACE/app/libs/libbox.aar" 'jni/arm64-v8a/*.so' > boxlibs.txt
+          while read -r so; do
+            test -f "apk/lib/arm64-v8a/$(basename "$so")" || { echo "::error::sing-box library missing: $so"; exit 1; }
+          done < boxlibs.txt
           "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
           grep -q '":xray"' manifest.txt || { echo "::error::the :xray process is not declared"; exit 1; }
           ls -l "$APK" apk/lib/*/*
