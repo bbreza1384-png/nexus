@@ -53,4 +53,8 @@
     <string name="sec_off">Active when connected.</string>
     <string name="sec_kill_note">Tap to set it in Android VPN settings.</string>
     <string name="run_diagnostics">Run Diagnostics</string>
+    <string name="home_download">Download</string>
+    <string name="home_upload">Upload</string>
+    <string name="home_next_connect">Used on the next connection</string>
+    <string name="home_ping_ms">%1$d ms</string>
 </resources>

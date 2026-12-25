@@ -11,27 +11,34 @@ import app.nexusvpn.engine.ConnectionHistory
 import app.nexusvpn.engine.SocketConnector
 import app.nexusvpn.engine.SpeedTester
 import android.Manifest
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
+import app.nexusvpn.design.NexusRadio
 import android.app.Activity
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import app.nexusvpn.core.config.CountryGuess
 import app.nexusvpn.design.NexusGhostButton
 import app.nexusvpn.design.FlagBadge
-import app.nexusvpn.design.IconBadge
 import app.nexusvpn.design.NexusIconButton
-import app.nexusvpn.design.NexusMeter
 import app.nexusvpn.engine.SubscriptionStore
 import android.content.pm.PackageManager
 import android.net.VpnService
@@ -75,7 +82,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.nexusvpn.R
 import app.nexusvpn.core.ConnectionState
@@ -109,7 +115,8 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     val settingsStore: SettingsStore = koinInject()
     val subscriptionStore: SubscriptionStore = koinInject()
     val history: ConnectionHistory = koinInject()
-    val autoOn = remember { settingsStore.load().autoFastest }
+    var autoOn by remember { mutableStateOf(settingsStore.load().autoFastest) }
+    var picked by remember { mutableStateOf(0) } // bumps when a server is chosen on this screen
     val autoPhase by auto.phase.collectAsState()
     val state by bridge.machine.state.collectAsState()
     val degraded by bridge.degraded.collectAsState()
@@ -118,7 +125,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     val since by clock.connectedSince.collectAsState()
 
     val activeId by bridge.activeServer.collectAsState()
-    val selected = remember(state, activeId) { repo.list().firstOrNull { it.id == activeId } ?: repo.selected() }
+    val selected = remember(state, activeId, picked) { repo.list().firstOrNull { it.id == activeId } ?: repo.selected() }
     val probe = remember(selected?.id) { selected?.let { probes.load()[it.id] } }
     var ipResult by remember { mutableStateOf<IpCheck.Result?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -269,69 +276,76 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     val ping = livePing ?: if (online) null else probe?.medianMs
     val shownProbe = selected?.let { server -> ping?.let { ProbeResult(server.id, it, 1, 0, System.currentTimeMillis()) } }
 
-    Box(Modifier.fillMaxSize()) {
+    // The selected server first, then the fastest of the others according to the last test.
+    val shortlist = remember(state, picked) {
+        val tested = probes.load()
+        val chosenId = repo.selected()?.id
+        repo.list()
+            .sortedWith(compareBy({ it.id != chosenId }, { tested[it.id]?.medianMs ?: Long.MAX_VALUE }))
+            .take(3)
+            .map { it to tested[it.id] }
+    }
+    val chosenId = remember(state, picked) { repo.selected()?.id }
+    val nextConnectHint = stringResource(R.string.home_next_connect)
+    val openMenu = LocalOpenMenu.current
+    val side = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+    // The artwork is drawn for a near-black sky; light mode keeps the normal app background.
+    val sky = if (p.isDark) Modifier.background(HOME_SKY) else Modifier
+
+    Box(Modifier.fillMaxSize().then(sky)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            HomeHeader(label, stateColor, onMenu = LocalOpenMenu.current, onBell = { openNotificationSettings(context) })
+            HomeHeader(online, onMenu = openMenu, onShield = { onOpen("settings/security") })
 
-            val orbSize = 196.dp
-            Box(Modifier.fillMaxWidth().height(orbSize), contentAlignment = Alignment.Center) {
-                // The ring of the orb sits at 0.38 of its size from the centre.
-                HeroScene(phase, orbSize * 0.38f, Modifier.matchParentSize())
-                PowerOrb(
-                    phase = phase,
-                    enabled = !busy && (running || autoBusy || selected != null),
-                    orbSize = orbSize,
-                    onClick = {
-                        if (autoBusy) {
-                            auto.cancel()
-                            if (running) bridge.stop(context)
-                        } else if (running) {
-                            bridge.stop(context)
-                        } else {
-                            onConnectClicked()
-                        }
-                    },
-                    description = stringResource(if (running || autoBusy) R.string.disconnect else R.string.connect),
-                )
+            HomeHero(
+                phase = phase,
+                enabled = !busy && (running || autoBusy || selected != null),
+                description = stringResource(if (running || autoBusy) R.string.disconnect else R.string.connect),
+                onClick = {
+                    if (autoBusy) {
+                        auto.cancel()
+                        if (running) bridge.stop(context)
+                    } else if (running) {
+                        bridge.stop(context)
+                    } else {
+                        onConnectClicked()
+                    }
+                },
+            )
+
+            StatusPill(label, stateColor)
+            val ap = autoPhase
+            val hint = when {
+                ap is AutoConnector.Phase.Testing -> stringResource(R.string.dash_auto_testing)
+                ap is AutoConnector.Phase.Trying -> stringResource(R.string.dash_auto_trying, ap.name, ap.index, ap.total)
+                state == ConnectionState.CONNECTED -> stringResource(R.string.dash_online_for, formatDuration(elapsed))
+                ap is AutoConnector.Phase.AllFailed && !running -> stringResource(R.string.dash_auto_failed)
+                blocking && state == ConnectionState.ERROR -> stringResource(R.string.dash_hint_blocked)
+                state == ConnectionState.ERROR -> stringResource(R.string.dash_hint_failed)
+                state == ConnectionState.STOPPING -> stringResource(R.string.state_stopping)
+                phase == OrbPhase.WORKING -> stringResource(R.string.dash_hint_working)
+                selected == null -> stringResource(R.string.dash_no_server)
+                else -> stringResource(R.string.dash_hint_idle)
             }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(label, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp))
-                val ap = autoPhase
-                val hint = when {
-                    ap is AutoConnector.Phase.Testing -> stringResource(R.string.dash_auto_testing)
-                    ap is AutoConnector.Phase.Trying -> stringResource(R.string.dash_auto_trying, ap.name, ap.index, ap.total)
-                    state == ConnectionState.CONNECTED -> stringResource(R.string.dash_online_for, formatDuration(elapsed))
-                    ap is AutoConnector.Phase.AllFailed && !running -> stringResource(R.string.dash_auto_failed)
-                    blocking && state == ConnectionState.ERROR -> stringResource(R.string.dash_hint_blocked)
-                    state == ConnectionState.ERROR -> stringResource(R.string.dash_hint_failed)
-                    state == ConnectionState.STOPPING -> stringResource(R.string.state_stopping)
-                    phase == OrbPhase.WORKING -> stringResource(R.string.dash_hint_working)
-                    selected == null -> stringResource(R.string.dash_no_server)
-                    else -> stringResource(R.string.dash_hint_idle)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NexusIcon(NexusIcons.Clock, tint = p.accentSoft, iconSize = 16.dp)
-                    Text(
-                        hint,
-                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                        color = p.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+            Row(side, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                NexusIcon(NexusIcons.Clock, tint = p.textSecondary, iconSize = 16.dp)
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                    textAlign = TextAlign.Center,
+                )
             }
 
             val e = error
             if (state == ConnectionState.ERROR && e != null && !autoBusy) {
-                NexusCard(Modifier.fillMaxWidth(), tint = p.danger) {
+                NexusCard(side, tint = p.danger) {
                     Text(stringResource(R.string.last_error, e), style = MaterialTheme.typography.bodyMedium, color = p.danger)
                     if (blocking) {
                         NexusGhostButton(
@@ -344,106 +358,84 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
             }
             // The same health check that decides about reconnecting, so the warning agrees with the state.
             if (state == ConnectionState.CONNECTED && degraded) {
-                NexusCard(Modifier.fillMaxWidth(), tint = p.warning) {
+                NexusCard(side, tint = p.warning) {
                     Text(stringResource(R.string.dash_no_traffic), style = MaterialTheme.typography.bodyMedium, color = p.warning)
                 }
             }
 
+            val live = traffic.takeIf { state != ConnectionState.DISCONNECTED && state != ConnectionState.ERROR }
+            Row(side, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Stat(NexusIcons.Download, Color(0xFF0AA8FF), stringResource(R.string.home_download), live?.let { formatBytes(it.received) } ?: "—")
+                Stat(NexusIcons.Upload, Color(0xFFA81CF5), stringResource(R.string.home_upload), live?.let { formatBytes(it.sent) } ?: "—")
+                Stat(NexusIcons.Pulse, p.success, stringResource(R.string.stat_ping), ping?.let { stringResource(R.string.home_ping_ms, it.toInt()) } ?: "—")
+            }
+
             val automatic = autoOn && !running && !autoBusy
-            NexusCard(Modifier.fillMaxWidth(), onClick = { onOpen("servers") }, padding = PaddingValues(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    IconBadge(if (automatic) NexusIcons.Bolt else NexusIcons.Globe, Color(0xFF3D4BFF), size = 56.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(stringResource(R.string.dash_selected), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
-                        if (automatic) {
-                            Text(stringResource(R.string.dash_auto_title), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.dash_auto_sub), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                        } else if (selected != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Dot(p.success)
-                                Text(selected.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            StatusPill(selected.protocol.uppercase(), p.accentSoft)
-                        } else {
-                            Text(stringResource(R.string.dash_no_server), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    Chevron()
-                }
-            }
-
-            NexusCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                    val live = traffic.takeIf { state != ConnectionState.DISCONNECTED && state != ConnectionState.ERROR }
-                    Stat(
-                        NexusIcons.Download, Color(0xFF3D7BFF),
-                        live?.let { formatBytes(it.received) } ?: "—",
-                        stringResource(R.string.stat_downloaded),
-                        rate?.takeIf { online }?.let { formatBytes(it.received) + "/s" },
-                    )
-                    Divider()
-                    Stat(
-                        NexusIcons.Upload, Color(0xFFC13BFF),
-                        live?.let { formatBytes(it.sent) } ?: "—",
-                        stringResource(R.string.stat_uploaded),
-                        rate?.takeIf { online }?.let { formatBytes(it.sent) + "/s" },
-                    )
-                    Divider()
-                    Stat(
-                        NexusIcons.Bars, Color(0xFF8F93FF),
-                        ping?.let { stringResource(R.string.lat_ms, it.toInt()) } ?: "—",
-                        stringResource(R.string.stat_ping),
-                        null,
-                    )
-                }
-            }
-
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(NexusIcons.Layers, Color(0xFF6A3BFF), size = 40.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.nav_servers), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.servers_subtitle), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                }
-                Row(
-                    Modifier
-                        .clip(CircleShape)
-                        .border(1.dp, p.border, CircleShape)
-                        .clickable { onOpen("servers") }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(stringResource(R.string.view_all), style = MaterialTheme.typography.labelMedium)
-                    Chevron(14.dp)
-                }
-            }
-
             NexusCard(
-                Modifier.fillMaxWidth(),
-                highlighted = selected != null,
+                side.padding(vertical = 2.dp),
+                highlighted = true,
+                corner = 20.dp,
+                padding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                 onClick = { onOpen(if (serverCount == 0) "servers/add" else "servers") },
-                padding = PaddingValues(12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (selected != null) {
-                        FlagBadge(CountryGuess.of(selected.name), size = 52.dp)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(selected.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    NexusIcon(if (automatic) NexusIcons.Bolt else NexusIcons.Server, tint = p.textSecondary, iconSize = 36.dp, strokeWidth = 2f)
+                    if (selected != null && !automatic) FlagBadge(CountryGuess.of(selected.name), size = 30.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.dash_selected), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+                        Text(
+                            when {
+                                automatic -> stringResource(R.string.dash_auto_title)
+                                selected != null -> cleanName(selected.name)
+                                else -> stringResource(R.string.add_server)
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (selected != null && !automatic) {
                             val left = summary.remaining
                             Text(
                                 selected.protocol.uppercase() +
                                     (if (left != null) "  •  " + stringResource(R.string.left_value, formatBytes(left)) else ""),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = p.textSecondary,
                             )
-                            summary.fraction?.let { NexusMeter(it, Color(0xFF8A3BFF), Modifier.fillMaxWidth().padding(top = 2.dp)) }
                         }
-                        PingBars(shownProbe)
-                    } else {
-                        IconBadge(NexusIcons.Plus, Color(0xFF3D4BFF))
-                        Text(stringResource(R.string.add_server), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     }
                     Chevron()
+                }
+            }
+
+            if (shortlist.isNotEmpty()) {
+                Row(side, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NexusIcon(NexusIcons.Server, tint = p.textSecondary, iconSize = 24.dp, strokeWidth = 2f)
+                    Text(stringResource(R.string.nav_servers), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Row(
+                        Modifier.clip(CircleShape).clickable { onOpen("servers") }.padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(stringResource(R.string.view_all), style = MaterialTheme.typography.labelLarge, color = p.textSecondary)
+                        Chevron(16.dp)
+                    }
+                }
+                shortlist.forEach { (server, tested) ->
+                    val current = server.id == selected?.id
+                    ServerRow(
+                        name = cleanName(server.name),
+                        country = CountryGuess.of(server.name),
+                        probe = if (current) shownProbe else tested,
+                        checked = !autoOn && server.id == chosenId,
+                        modifier = side,
+                        onClick = {
+                            settingsStore.save(settingsStore.load().copy(autoFastest = false))
+                            autoOn = false
+                            repo.select(server.id)
+                            picked++
+                            if (running && server.id != activeId) Toast.makeText(context, nextConnectHint, Toast.LENGTH_SHORT).show()
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(4.dp + LocalBottomBarPadding.current))
@@ -451,67 +443,126 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     }
 }
 
+private val HOME_SKY = Color(0xFF010216)
+
+/** Flag emoji are dropped from names, because the row already draws the flag. */
+private fun cleanName(name: String): String =
+    name.replace(Regex("[\\x{1F1E6}-\\x{1F1FF}]"), "").trim(' ', '-', '|').ifEmpty { name }
+
 @Composable
-private fun HomeHeader(label: String, color: Color, onMenu: () -> Unit, onBell: () -> Unit) {
+private fun HomeHeader(online: Boolean, onMenu: () -> Unit, onShield: () -> Unit) {
     val p = Nexus.palette
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(48.dp)) {
         NexusIconButton(
             icon = NexusIcons.Menu,
             onClick = onMenu,
-            modifier = Modifier.size(36.dp),
-            tint = p.textPrimary,
+            modifier = Modifier.align(Alignment.CenterStart),
+            tint = Color(0xFF9B1CF5),
             description = stringResource(R.string.cd_menu),
         )
-        Image(painterResource(R.drawable.nexus_logo), contentDescription = null, modifier = Modifier.height(34.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp))
+        // The wordmark is silver, so light mode writes the name instead.
+        if (p.isDark) {
+            Image(
+                painterResource(R.drawable.nexus_wordmark),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.height(32.dp).align(Alignment.Center),
+            )
+        } else {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.Center))
+        }
+        NexusIconButton(
+            icon = NexusIcons.ShieldCheck,
+            onClick = onShield,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            tint = if (online) p.success else p.textTertiary,
+            description = stringResource(R.string.security_title),
+        )
+    }
+}
+
+/**
+ * The world map with the connect button on it. The numbers are positions in the 864 x 530 artwork.
+ * The map is dim and grey while there is no connection and lights up with it.
+ */
+@Composable
+private fun HomeHero(phase: OrbPhase, enabled: Boolean, description: String, onClick: () -> Unit) {
+    val dark = Nexus.palette.isDark
+    val glow by animateFloatAsState(
+        when (phase) {
+            OrbPhase.ONLINE -> 1f
+            OrbPhase.WORKING -> 0.75f
+            else -> 0f
+        },
+        tween(700),
+        label = "heroGlow",
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(864f / 530f), contentAlignment = Alignment.TopCenter) {
+        val unit = maxWidth / 864f
+        val orbSize = unit * 374f
+        if (dark) {
+            Image(
+                painterResource(R.drawable.home_map),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.FillBounds,
+                alpha = 0.55f + 0.45f * glow,
+                colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.3f + 0.7f * glow) }),
+            )
+        }
+        PowerOrb(
+            phase = phase,
+            enabled = enabled,
+            orbSize = orbSize,
+            onClick = onClick,
+            description = description,
+            modifier = Modifier.offset(y = unit * 332f - orbSize / 2),
+        )
+    }
+}
+
+@Composable
+private fun RowScope.Stat(icon: String, color: Color, label: String, value: String) {
+    val p = Nexus.palette
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .weight(1f)
+            .clip(shape)
+            .background(p.glass, shape)
+            .border(1.dp, p.glassBorderBottom, shape)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        NexusIcon(icon, tint = color, iconSize = 24.dp, strokeWidth = 2.8f)
+        Column {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = p.textSecondary, maxLines = 1)
+            val cut = value.lastIndexOf(' ')
             Text(
-                stringResource(R.string.tagline),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = p.textSecondary,
+                buildAnnotatedString {
+                    if (cut < 0) {
+                        append(value)
+                    } else {
+                        append(value.substring(0, cut))
+                        withStyle(SpanStyle(fontSize = 11.sp)) { append(value.substring(cut)) }
+                    }
+                },
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
                 maxLines = 1,
             )
         }
-        StatusPill(label, color)
-        NexusIconButton(
-            icon = NexusIcons.Bell,
-            onClick = onBell,
-            modifier = Modifier.size(36.dp),
-            tint = p.textPrimary,
-            description = stringResource(R.string.notif_channel),
-        )
     }
 }
 
 @Composable
-private fun RowScope.Stat(icon: String, color: Color, value: String, label: String, detail: String?) {
-    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        NexusIcon(icon, tint = color, iconSize = 24.dp, strokeWidth = 2.2f)
-        Text(value, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), maxLines = 1)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Nexus.palette.textSecondary, maxLines = 1)
-        // Always present, so the card does not change height when the speed appears.
-        Text(
-            detail ?: " ",
-            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-            color = color,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun Divider() {
-    Box(Modifier.width(1.dp).fillMaxHeight().background(Nexus.palette.track))
-}
-
-private fun openNotificationSettings(context: android.content.Context) {
-    runCatching {
-        val intent = if (Build.VERSION.SDK_INT >= 26) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+private fun ServerRow(name: String, country: String?, probe: ProbeResult?, checked: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    NexusCard(modifier, corner = 14.dp, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlagBadge(country, size = 26.dp)
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            PingBars(probe)
+            NexusRadio(selected = checked)
         }
-        context.startActivity(intent)
     }
 }
 

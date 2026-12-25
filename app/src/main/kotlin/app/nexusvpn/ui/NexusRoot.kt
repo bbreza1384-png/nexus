@@ -1,6 +1,5 @@
 package app.nexusvpn.ui
 
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -63,7 +62,6 @@ import androidx.navigation.compose.rememberNavController
 import app.nexusvpn.R
 import app.nexusvpn.design.Nexus
 import app.nexusvpn.design.NexusBackground
-import app.nexusvpn.design.glow
 import app.nexusvpn.design.NexusCard
 import app.nexusvpn.design.NexusIcon
 import app.nexusvpn.design.NexusIcons
@@ -76,7 +74,7 @@ import org.koin.compose.koinInject
 
 private enum class Dest(val route: String, @StringRes val label: Int, val icon: String) {
     Dashboard("dashboard", R.string.nav_home, NexusIcons.Home),
-    Servers("servers", R.string.nav_servers, NexusIcons.Globe),
+    Servers("servers", R.string.nav_servers, NexusIcons.Server),
     Settings("settings", R.string.nav_settings, NexusIcons.Gear),
 }
 
@@ -233,26 +231,22 @@ private fun NexusMenu(currentRoute: String?, onSelect: (MenuItem) -> Unit) {
 @Composable
 private fun NexusNavBar(current: Dest, onSelect: (Dest) -> Unit) {
     val p = Nexus.palette
-    val shape = RoundedCornerShape(34.dp)
+    val shape = RoundedCornerShape(24.dp)
+    val edge = Brush.horizontalGradient(listOf(Color(0xFF8A12C8), Color(0xFF2A2FB0), Color(0xFF0784B8)))
     Box(
         Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(p.bgBottom.copy(alpha = 0f), p.bgBottom.copy(alpha = 0.92f), p.bgBottom.copy(alpha = 0.96f)),
-                ),
-            )
+            .background(Brush.verticalGradient(listOf(p.bgBottom.copy(alpha = 0f), p.bgBottom.copy(alpha = 0.96f))))
             .navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 8.dp),
+            .padding(top = 8.dp),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .glow(Color(0xFF2E2BFF), 34.dp, 8.dp, 0.35f)
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(p.navFillTop, p.navFillBottom)), shape)
-                .border(1.dp, Brush.verticalGradient(listOf(p.glassBorderTop, p.glassBorderBottom)), shape)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .border(1.5.dp, edge, shape)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             Dest.entries.forEach { d ->
                 NavItem(d, selected = current == d, onClick = { onSelect(d) }, modifier = Modifier.weight(1f))
@@ -264,34 +258,28 @@ private fun NexusNavBar(current: Dest, onSelect: (Dest) -> Unit) {
 @Composable
 private fun NavItem(dest: Dest, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = Nexus.palette
-    val tint by animateColorAsState(if (selected) p.textPrimary else p.textSecondary, tween(250), label = "navTint")
-    val line by animateColorAsState(if (selected) Color(0xFF9D6BFF) else Color.Transparent, tween(250), label = "navLine")
+    val active = if (p.isDark) Color(0xFF00C8FF) else p.accent
+    val tint by animateColorAsState(if (selected) active else p.textSecondary, tween(250), label = "navTint")
     Column(
         modifier
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 2.dp),
+            .padding(vertical = 8.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(
-            Modifier.size(30.dp).drawBehind {
-                if (selected) {
-                    val r = 24.dp.toPx()
-                    drawCircle(Brush.radialGradient(listOf(Color(0xFF5A3BFF).copy(alpha = 0.65f), Color.Transparent), center, r), r, center)
-                }
-            },
-            contentAlignment = Alignment.Center,
-        ) {
-            NexusIcon(dest.icon, tint = tint, iconSize = 25.dp, strokeWidth = if (selected) 2.3f else 1.8f)
-        }
+        NexusIcon(dest.icon, tint = tint, iconSize = 26.dp, strokeWidth = 2.2f, filled = selected && dest == Dest.Dashboard)
         Text(
             stringResource(dest.label),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Box(Modifier.size(width = 34.dp, height = 2.dp).clip(CircleShape).background(line))
+        Box(
+            Modifier
+                .size(width = 64.dp, height = 2.dp)
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, if (selected) active else Color.Transparent, Color.Transparent))),
+        )
     }
 }

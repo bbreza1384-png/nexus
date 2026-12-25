@@ -53,4 +53,8 @@
     <string name="sec_off">هنگام اتصال فعال می‌شود.</string>
     <string name="sec_kill_note">برای تنظیم در اندروید بزنید.</string>
     <string name="run_diagnostics">اجرای عیب‌یابی</string>
+    <string name="home_download">دانلود</string>
+    <string name="home_upload">آپلود</string>
+    <string name="home_next_connect">در اتصال بعدی اعمال می‌شود</string>
+    <string name="home_ping_ms">%1$d ms</string>
 </resources>
