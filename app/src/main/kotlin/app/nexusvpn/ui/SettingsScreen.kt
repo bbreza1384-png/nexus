@@ -153,6 +153,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                     Column {
                         Text(stringResource(R.string.about_nexus), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.version_value, version), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                        Text(stringResource(XRAY_LABEL), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                     }
                 }
             }
@@ -334,6 +335,9 @@ private fun intervalLabel(minutes: Int): String =
     if (minutes < 60) stringResource(R.string.sub_interval_minutes, minutes)
     else stringResource(R.string.sub_interval_hours, minutes / 60)
 
+private val XRAY_LABEL =
+    if (app.nexusvpn.BuildConfig.XRAY_INCLUDED) R.string.xray_included_yes else R.string.xray_included_no
+
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit) {
     Page(stringResource(R.string.diag_title), onBack) { item { DiagnosticsCard() } }
@@ -354,6 +358,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     modifier = Modifier.align(Alignment.CenterHorizontally).height(96.dp).padding(bottom = 16.dp),
                 )
                 Text(stringResource(R.string.about_text, version), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(XRAY_LABEL), style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "sing-box · Jetpack Compose · Kotlin · SQLDelight · Koin · ZXing",
                     style = MaterialTheme.typography.bodySmall,

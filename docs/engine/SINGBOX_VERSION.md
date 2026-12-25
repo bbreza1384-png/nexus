@@ -2,7 +2,7 @@
 
 - Version: **1.14.7**, commit `36c518d82febfc36a2ce65ab5557ab14948e9afa`
 - Asset: `libbox.aar` in release `libbox-v1.14.7`, arm64-v8a only, built without NaiveProxy and Tailscale
-- Toolchain in `.github/workflows/libbox.yml`: Go 1.26.11, NDK 28.0.13004108, JDK 17, gomobile version from sing-box `go.mod`
+- Toolchain in `.github/workflows/libbox3.yml`: Go 1.26.11, NDK 28.0.13004108, JDK 17, gomobile version from sing-box `go.mod`
 - Integrity: `app/libbox.sha256` (release builds fail without a matching pin)
 
 ## Reproducibility

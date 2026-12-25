@@ -11,9 +11,9 @@ android {
         applicationId = "app.nexusvpn.client"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.0.0-rc2"
-        // libbox is built for arm64 only (see .github/workflows/libbox.yml)
+        versionCode = 10
+        versionName = "1.0.0-rc3"
+        // libbox is built for arm64 only (see .github/workflows/libbox3.yml)
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     // Release signing comes from the environment; no key is stored in the repository.
@@ -27,6 +27,10 @@ android {
         }
     }
     buildTypes {
+        // The same stable key, when CI provides it, so every published APK updates the one before it.
+        debug {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true

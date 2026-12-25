@@ -134,4 +134,6 @@
     <string name="servers_auto_sub">هر بار به سریع‌ترین سرور سالم وصل می‌شود. اگر خودتان سروری انتخاب کنید، این حالت خاموش می‌شود.</string>
     <string name="import_qr_image">کد QR از تصویر</string>
     <string name="import_qr_error">در این تصویر کد QR پیدا نشد</string>
+    <string name="xray_included_yes">Xray داخل برنامه: بله</string>
+    <string name="xray_included_no">Xray داخل برنامه: خیر</string>
 </resources>

@@ -134,4 +134,6 @@
     <string name="servers_auto_sub">Connect to the fastest working server every time. Choosing a server yourself turns this off.</string>
     <string name="import_qr_image">QR code from image</string>
     <string name="import_qr_error">No QR code was found in this image</string>
+    <string name="xray_included_yes">Xray included: yes</string>
+    <string name="xray_included_no">Xray included: no</string>
 </resources>
