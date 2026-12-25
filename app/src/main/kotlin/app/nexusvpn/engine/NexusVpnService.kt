@@ -28,6 +28,7 @@ import app.nexusvpn.core.bench.Ranking
 import app.nexusvpn.core.Logger
 import app.nexusvpn.core.Redactor
 import app.nexusvpn.core.config.AppSettings
+import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.SplitMode
 import app.nexusvpn.core.engine.ConfigConversion
 import app.nexusvpn.core.engine.ConfigFormat
@@ -216,9 +217,15 @@ class NexusVpnService : VpnService() {
         override fun failoverCandidates(): List<Long> {
             val original = repo.selectedId() ?: return emptyList()
             val results = probes.load()
+            val chosen = repo.outbound(original)
+            // Failover never moves to a server with weaker settings than the one the user chose.
             return repo.list().map { it.id }
                 .filter { it != original }
                 .sortedBy { Ranking.score(results[it]) }
+                .asSequence()
+                .filterNot { SecurityCheck.isWeaker(repo.outbound(it), chosen) }
+                .take(3)
+                .toList()
         }
     }
 

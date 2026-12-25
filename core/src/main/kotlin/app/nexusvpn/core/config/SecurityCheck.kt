@@ -4,6 +4,16 @@ package app.nexusvpn.core.config
 object SecurityCheck {
     enum class Issue { NO_CERTIFICATE_CHECK, UNENCRYPTED }
 
+    /**
+     * True when moving from [original] to [candidate] without asking would lower protection.
+     * Null means the settings cannot be inspected (full JSON or unreadable), so nothing is promised about them.
+     */
+    fun isWeaker(candidate: Map<*, *>?, original: Map<*, *>?): Boolean {
+        if (candidate == null) return original != null
+        val accepted = if (original == null) emptySet() else issues(original)
+        return !accepted.containsAll(issues(candidate))
+    }
+
     fun issues(outbound: Map<*, *>): Set<Issue> {
         val result = LinkedHashSet<Issue>()
         val tls = outbound["tls"] as? Map<*, *>
