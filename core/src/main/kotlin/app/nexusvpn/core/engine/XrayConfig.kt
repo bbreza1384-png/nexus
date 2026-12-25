@@ -60,11 +60,16 @@ object XrayConfigBuilder {
         if (!AppSettings.isValidDns(proxy.server)) {
             // The server's own name is resolved outside the tunnel, encrypted, and only that name.
             val direct = if (settings.dnsPreset == "custom") "1.1.1.1" else dnsHost
-            servers += linkedMapOf<String, Any?>(
-                "address" to "https+local://$direct/dns-query",
-                "domains" to listOf("full:" + proxy.server),
-                "skipFallback" to true,
-            )
+            // Tried in order: the second one answers when the first is blocked.
+            for (resolver in listOf(direct, AppSettings.fallbackDns(direct))) {
+                val host = if (':' in resolver && !resolver.startsWith("[")) "[$resolver]" else resolver
+                servers += linkedMapOf<String, Any?>(
+                    "address" to "https+local://$host/dns-query",
+                    "domains" to listOf("full:" + proxy.server),
+                    "skipFallback" to true,
+                    "timeoutMs" to 2000,
+                )
+            }
             @Suppress("UNCHECKED_CAST")
             val stream = proxy.outbound["streamSettings"] as MutableMap<String, Any?>
             // Force, not Use: never fall back to the system's plain resolver.

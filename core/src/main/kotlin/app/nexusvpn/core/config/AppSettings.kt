@@ -56,6 +56,9 @@ data class AppSettings(
 
         private val ipv4 = Regex("""^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$""")
 
+        /** A second public resolver for looking up the server's own name. */
+        fun fallbackDns(primary: String): String = if (primary == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
+
         fun isValidDns(text: String): Boolean {
             val s = text.trim()
             if (ipv4.matches(s)) return true

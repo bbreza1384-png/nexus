@@ -85,6 +85,7 @@ class XrayConfigTest {
     @Test fun aServerNameIsResolvedEncryptedAndNeverByTheSystem() {
         val byName = convert(supported.getValue("vless-tls"))
         assertTrue("https+local://1.1.1.1/dns-query" in byName)
+        assertTrue("https+local://8.8.8.8/dns-query" in byName)
         assertTrue("full:example.com" in byName)
         assertTrue("ForceIP" in byName)
         val byAddress = convert(supported.getValue("socks"))

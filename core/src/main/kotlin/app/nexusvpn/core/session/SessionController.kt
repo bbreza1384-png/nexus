@@ -109,7 +109,7 @@ class SessionController(
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val reconnectDelaysMs: LongArray = Backoff.reconnectDelaysMs,
     private val blockedRetryMs: LongArray = longArrayOf(10_000, 30_000, 60_000, 120_000, 300_000),
-    private val startTimeoutMs: Long = 30_000,
+    private val startTimeoutMs: Long = 15_000,
     private val stopWaitMs: Long = 5_000,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {

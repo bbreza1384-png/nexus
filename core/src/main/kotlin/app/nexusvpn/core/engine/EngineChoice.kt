@@ -25,25 +25,28 @@ object EnginePlan {
         xrayAvailable: Boolean,
     ): List<Attempt> {
         val singBox = listOf(Attempt(EngineType.SING_BOX, "udp"), Attempt(EngineType.SING_BOX, "https"))
-        // Xray always looks the name up over HTTPS; the second entry is a plain retry.
-        val xray = listOf(Attempt(EngineType.XRAY, "https"), Attempt(EngineType.XRAY, "https"))
+        // Xray has its own resolver fallback inside one configuration, so one attempt is enough.
+        val xray = listOf(Attempt(EngineType.XRAY, "https"))
         if (payload == null) return singBox
         val out = StoredProfile.decode(payload)?.outbound ?: return singBox
+        // The sing-box attempts differ only in how the server's name is looked up; an IP address has no name.
+        val address = out["server"] as? String
+        val boxWays = if (address != null && AppSettings.isValidDns(address)) singBox.take(1) else singBox
 
         val needsXray = (out["transport"] as? Map<*, *>)?.get("type") == "xhttp" || out["encryption"] != null
         if (needsXray) return xray
         val xrayCanExpress = runCatching { XrayConfigBuilder.build(out, settings) }.isSuccess
 
         when (serverChoice) {
-            EngineType.SING_BOX -> return singBox
+            EngineType.SING_BOX -> return boxWays
             EngineType.XRAY -> return xray
             null -> {}
         }
         // The app-wide choice must not break servers that engine cannot run (Hysteria2, TUIC, WireGuard...).
-        if (appChoice == EngineType.SING_BOX) return singBox
+        if (appChoice == EngineType.SING_BOX) return boxWays
         if (appChoice == EngineType.XRAY && xrayCanExpress) return xray
 
-        val all = if (xrayAvailable && xrayCanExpress) singBox + xray.first() else singBox
+        val all = if (xrayAvailable && xrayCanExpress) boxWays + xray else boxWays
         val remembered = all.firstOrNull { it.id == lastGood } ?: return all
         return listOf(remembered) + (all - remembered)
     }

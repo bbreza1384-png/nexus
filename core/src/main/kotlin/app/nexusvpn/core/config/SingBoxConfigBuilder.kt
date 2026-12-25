@@ -28,9 +28,11 @@ object SingBoxConfigBuilder {
         // The tunnel always carries IPv6 so that IPv6 traffic can never leak around it.
         // Turning IPv6 off only stops the resolver from handing out IPv6 addresses.
         // The server's own name is resolved outside the tunnel, so it is never sent as plain DNS.
-        // The session alternates its two attempts: DoH first, DoT on the retry.
+        // The session alternates its two attempts: DoH first, then DoT to a different resolver on the retry,
+        // so one blocked resolver does not make the server's name unresolvable.
         val secureDirect = if (directDns == "udp") "https" else "tls"
-        val directServer = if (settings.dnsPreset == "custom") "1.1.1.1" else dns
+        val primary = if (settings.dnsPreset == "custom") "1.1.1.1" else dns
+        val directServer = if (directDns == "udp") primary else AppSettings.fallbackDns(primary)
 
         val tun = linkedMapOf<String, Any?>(
             "type" to "tun",

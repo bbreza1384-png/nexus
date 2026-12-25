@@ -74,6 +74,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import app.nexusvpn.core.health.ParallelProbe
 import org.koin.android.ext.android.inject
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -88,6 +89,11 @@ class NexusVpnService : VpnService() {
         private const val TAG = "NexusVpn"
         private const val CHANNEL_ID = "vpn_status"
         private const val NOTIFICATION_ID = 1
+        private const val CONNECT_PROBE_MS = 4_500
+        // Longer while connected, so a slow network is not mistaken for a stalled tunnel.
+        private const val MONITOR_PROBE_MS = 5_000
+        private val PROBE_URLS =
+            listOf("https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204")
     }
 
     /** A process-wide singleton, so a new service instance cannot overlap the previous engine. */
@@ -233,7 +239,7 @@ class NexusVpnService : VpnService() {
             bridge.setActive(null)
         }
 
-        override fun probe(): Boolean = healthCheck()
+        override fun probe(): Boolean = healthCheck(CONNECT_PROBE_MS)
 
         override fun network(): NetworkStatus = networkStatus()
 
@@ -505,15 +511,15 @@ class NexusVpnService : VpnService() {
     }
 
     /** Sends a real request through the tunnel. Returns false if it does not complete normally. */
-    private fun healthCheck(): Boolean =
-        probe("https://www.gstatic.com/generate_204") || probe("https://cp.cloudflare.com/generate_204")
+    private fun healthCheck(timeoutMs: Int = MONITOR_PROBE_MS): Boolean =
+        ParallelProbe.any(PROBE_URLS.map { url -> { probe(url, timeoutMs) } }, timeoutMs.toLong())
 
-    private fun probe(url: String): Boolean {
+    private fun probe(url: String, timeoutMs: Int): Boolean {
         var c: HttpURLConnection? = null
         return try {
             c = URL(url).openConnection() as HttpURLConnection
-            c.connectTimeout = 5_000
-            c.readTimeout = 5_000
+            c.connectTimeout = timeoutMs
+            c.readTimeout = timeoutMs
             c.instanceFollowRedirects = false
             // A kept-alive connection from before the tunnel could answer without going through it.
             c.useCaches = false

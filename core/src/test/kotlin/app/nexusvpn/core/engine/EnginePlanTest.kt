@@ -26,7 +26,7 @@ class EnginePlanTest {
     ) = EnginePlan.build(payload, AppSettings(), server, app, lastGood, xray).map { it.id }
 
     private val sb = listOf("sing-box|udp", "sing-box|https")
-    private val x = listOf("xray|https", "xray|https")
+    private val x = listOf("xray|https")
 
     @Test fun automaticTriesSingBoxThenXray() = assertEquals(sb + "xray|https", plan(trojan))
 
@@ -46,6 +46,11 @@ class EnginePlanTest {
         assertEquals(sb, plan(trojan, app = EngineType.SING_BOX))
         assertEquals(x, plan(trojan, server = EngineType.XRAY, app = EngineType.SING_BOX))
     }
+
+    @Test fun ipAddressServerHasOneSingBoxWay() = assertEquals(
+        listOf("sing-box|udp", "xray|https"),
+        plan(payload("trojan://pass@203.0.113.7:443?security=tls&sni=example.com#t")),
+    )
 
     @Test fun jsonRunsOnSingBox() = assertEquals(sb, plan(null, app = EngineType.XRAY))
 }
