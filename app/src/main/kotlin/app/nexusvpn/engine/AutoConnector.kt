@@ -109,8 +109,22 @@ class AutoConnector(
             _phase.value = Phase.NoServers
             return
         }
+        // A server that recently carried traffic is tried at once. Only if it fails is everything tested,
+        // so dead servers are still filtered out before the other tries.
+        val history = probes.history()
+        val now = System.currentTimeMillis()
+        val known = ConnectOrder.apply(servers, history, now) { it.id }
+            .firstOrNull { ConnectOrder.isProven(history[it.id], now) }
+        if (known != null) {
+            _phase.value = Phase.Trying(known.name, 1, 1)
+            profiles.select(known.id)
+            if (connectAndVerify(context)) {
+                _phase.value = Phase.Idle
+                return
+            }
+        }
         _phase.value = Phase.Testing
-        val candidates = rank(servers).take(MAX_TRIES)
+        val candidates = rank(servers).filter { it.id != known?.id }.take(MAX_TRIES)
         for ((i, s) in candidates.withIndex()) {
             currentCoroutineContext().ensureActive()
             _phase.value = Phase.Trying(s.name, i + 1, candidates.size)
@@ -135,9 +149,7 @@ class AutoConnector(
             if (r != null && now - r.testedAt < FRESH_MS) results[s.id] = r
         }
         val todo = testable.filter { it.id !in results }.map { Target(it.id, it.host, it.port) }
-        // With a server that recently carried traffic, connect at once instead of testing everything first.
-        val proven = servers.any { ConnectOrder.isProven(history[it.id], now) }
-        if (todo.isNotEmpty() && !proven) {
+        if (todo.isNotEmpty()) {
             // Whatever has answered when the time budget ends is used; slow or dead servers never hold the connect up.
             withTimeoutOrNull(TEST_BUDGET_MS) {
                 ServerTester(SocketConnector(), parallelism = 20, attempts = 2, timeoutMs = 2500, gapMs = 100)
