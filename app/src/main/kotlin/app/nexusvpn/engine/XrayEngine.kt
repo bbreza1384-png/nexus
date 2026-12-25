@@ -166,7 +166,11 @@ private class XrayEngine(
         )
         remote = binder
         pid = binder.ping()
-        check(!closing) { "The VPN engine start was cancelled" }
+        if (closing) {
+            // close() ran while we were binding and could not release a binding that did not exist yet.
+            connection.unbind()
+            error("The VPN engine start was cancelled")
+        }
         prepared()
 
         // The VPN service keeps the original descriptor; Xray gets its own copy.
