@@ -13,6 +13,12 @@ object SingBoxConfigBuilder {
         val proxy = LinkedHashMap<String, Any?>(proxyOutbound)
         proxy["tag"] = "proxy"
         applyEarlyData(proxy)
+        // WebSocket is HTTP/1.1: offering h2 makes the server pick it and the upgrade fails.
+        val transportType = (proxy["transport"] as? Map<*, *>)?.get("type")
+        val tlsBlock = proxy["tls"] as? Map<*, *>
+        if (tlsBlock != null && (transportType == "ws" || transportType == "httpupgrade")) {
+            proxy["tls"] = LinkedHashMap<Any?, Any?>(tlsBlock).also { it.remove("alpn") }
+        }
         val dns = settings.dnsServer()
         // Names are resolved through the proxy over TCP (DNS over HTTPS, or plain TCP for a custom server).
         // Plain UDP DNS only works when the proxy server relays UDP, and many servers do not,

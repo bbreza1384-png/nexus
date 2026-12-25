@@ -49,7 +49,7 @@ internal fun transportBlock(q: Map<String, String>): Map<String, Any?>? {
     val host = q["host"]?.takeIf { it.isNotEmpty() }
     val path = q["path"]?.takeIf { it.isNotEmpty() } ?: "/"
     return when (type) {
-        "tcp" -> {
+        "tcp", "raw" -> {
             val header = q["headerType"]
             require(header.isNullOrEmpty() || header == "none") { "TCP HTTP header obfuscation is not supported yet" }
             null
@@ -65,7 +65,13 @@ internal fun transportBlock(q: Map<String, String>): Map<String, Any?>? {
             if (host != null) it["host"] = listOf(host)
         }
         "kcp", "mkcp" -> throw IllegalArgumentException("mKCP is an Xray transport that sing-box does not have")
-        "xhttp", "splithttp" -> throw IllegalArgumentException("XHTTP is an Xray transport that sing-box does not have")
+        "xhttp", "splithttp" -> linkedMapOf<String, Any?>("type" to "xhttp", "path" to path).also {
+            if (host != null) it["host"] = host
+            q["mode"]?.takeIf { m -> m.isNotEmpty() }?.let { m -> it["mode"] = m }
+            q["extra"]?.takeIf { e -> e.isNotEmpty() }?.let { e ->
+                it["extra"] = JsonReader.parse(e) as? Map<*, *> ?: throw IllegalArgumentException("The XHTTP extra settings are not valid")
+            }
+        }
         else -> throw IllegalArgumentException("Transport \"$type\" is not supported yet")
     }
 }

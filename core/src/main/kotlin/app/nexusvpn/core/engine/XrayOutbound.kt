@@ -29,9 +29,9 @@ internal object XrayOutbound {
 
         when (type) {
             "vless" -> {
-                only(source, COMMON + setOf("uuid", "flow", "packet_encoding", "tls", "transport"))
+                only(source, COMMON + setOf("uuid", "flow", "encryption", "packet_encoding", "tls", "transport"))
                 settings["id"] = required(source, "uuid")
-                settings["encryption"] = "none"
+                settings["encryption"] = text(source, "encryption") ?: "none"
                 text(source, "flow")?.let {
                     if (it != "xtls-rprx-vision") unsupported("this VLESS flow is not supported")
                     settings["flow"] = it
@@ -129,6 +129,11 @@ internal object XrayOutbound {
                     if (headers.isNotEmpty()) upgrade["headers"] = headers
                     stream["httpupgradeSettings"] = upgrade
                 }
+                "xhttp" -> {
+                    only(transport, setOf("type", "path", "host", "mode", "extra"), "transport.")
+                    stream["network"] = "xhttp"
+                    stream["xhttpSettings"] = LinkedHashMap<String, Any?>(transport).also { it.remove("type") }
+                }
                 else -> unsupported("this transport is not supported")
             }
         }
@@ -146,7 +151,7 @@ internal object XrayOutbound {
             val reality = block(tls, "reality")?.takeIf { it["enabled"] == true }
             if (reality != null) {
                 only(reality, setOf("enabled", "public_key", "short_id"), "tls.reality.")
-                if (stream["network"] != "raw" && stream["network"] != "grpc") {
+                if (stream["network"] !in setOf("raw", "grpc", "xhttp")) {
                     unsupported("REALITY cannot be used with this transport")
                 }
                 stream["security"] = "reality"
@@ -165,7 +170,8 @@ internal object XrayOutbound {
                     is List<*> -> value.map { it.toString() }
                     else -> invalid("The saved TLS settings are damaged.")
                 }
-                if (alpn.isNotEmpty()) settings["alpn"] = alpn
+                // WebSocket is HTTP/1.1: offering h2 makes the server pick it and the upgrade fails.
+                if (alpn.isNotEmpty() && stream["network"] != "ws" && stream["network"] != "httpupgrade") settings["alpn"] = alpn
                 if (fingerprint != null) settings["fingerprint"] = fingerprint
                 stream["tlsSettings"] = settings
             }
@@ -175,7 +181,7 @@ internal object XrayOutbound {
             unsupported("the VLESS Vision flow needs TLS or REALITY over plain TCP")
         }
         // Xray refuses these to public servers; saying so here gives a readable error before native startup.
-        if ((protocol == "vless" || protocol == "trojan") && stream["security"] == "none" && !isLocal(server)) {
+        if ((protocol == "vless" || protocol == "trojan") && stream["security"] == "none" && source["encryption"] == null && !isLocal(server)) {
             unsupported("Xray does not allow this protocol without TLS to a public server")
         }
         return stream

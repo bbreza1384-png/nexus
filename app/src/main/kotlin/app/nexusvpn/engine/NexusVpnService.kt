@@ -162,7 +162,20 @@ class NexusVpnService : VpnService() {
             val settings = effectiveSettings()
             val source = id?.let { repo.source(it) } ?: throw IllegalStateException("No configuration saved")
             val requirements = EngineRequirements.forProfile(source.protocol, settings)
-            val preference = EnginePreference.fromIds(source.preferredEngine, settings.engine)
+            val chosen = EnginePreference.fromIds(source.preferredEngine, settings.engine)
+            val xray = app.nexusvpn.BuildConfig.XRAY_INCLUDED && "arm64-v8a" in android.os.Build.SUPPORTED_ABIS
+            val automatic = if (source.protocol == "json") null else app.nexusvpn.core.engine.EngineChoice.automatic(
+                source.config.payload, settings, secondTry = directDns == "https", xrayAvailable = xray,
+            )
+            // A server only Xray can run goes to Xray; a manual choice is otherwise respected.
+            val needsXray = source.protocol != "json" && app.nexusvpn.core.engine.EngineChoice.automatic(
+                source.config.payload, settings, secondTry = false, xrayAvailable = xray,
+            ) != null
+            val preference = if (automatic != null && (needsXray || (chosen.profile ?: chosen.user) == null)) {
+                EnginePreference(profile = automatic)
+            } else {
+                chosen
+            }
             // Selection, conversion and validation happen before anything is created.
             val plan = engines.prepare(requirements, preference) { type ->
                 conversion.convert(type, ConversionInput(source.protocol, source.config, settings, directDns))

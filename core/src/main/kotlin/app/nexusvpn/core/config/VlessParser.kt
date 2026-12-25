@@ -14,7 +14,6 @@ object VlessParser : LinkParser {
         val port = checkedPort(u.port, "VLESS")
         val q = u.query
         val enc = q["encryption"]
-        require(enc.isNullOrEmpty() || enc == "none") { "VLESS encryption \"$enc\" is not supported yet" }
         val warnings = mutableListOf<String>()
         val out = linkedMapOf<String, Any?>(
             "type" to "vless",
@@ -35,7 +34,8 @@ object VlessParser : LinkParser {
         }
         tlsBlock(q, "none", warnings)?.let { out["tls"] = it }
         transportBlock(q)?.let { out["transport"] = it }
-        warnIgnored(q, TLS_TRANSPORT_PARAMS + setOf("encryption", "flow", "packetEncoding"), warnings)
+        if (!enc.isNullOrEmpty() && enc != "none") out["encryption"] = enc
+        warnIgnored(q, TLS_TRANSPORT_PARAMS + setOf("encryption", "flow", "packetEncoding", "mode", "extra", "x_padding_bytes"), warnings)
         return ParsedLink("vless", u.host, port, u.fragment, out, warnings)
     }
 }
