@@ -8,6 +8,7 @@ import app.nexusvpn.core.ConnectionStateMachine
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import app.nexusvpn.core.engine.Attempt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -36,7 +37,8 @@ private class FakeDriver : TunnelDriver {
     @Volatile var engine = false
     @Volatile var concurrentStarts = false
 
-    override fun startEngine(serverId: Long?, directDns: String, prepared: () -> Unit) {
+    override fun startEngine(serverId: Long?, attempt: Attempt, prepared: () -> Unit) {
+        val directDns = attempt.directDns
         if (engine) concurrentStarts = true
         log += "start:$serverId:$directDns"
         startGate?.await(5, TimeUnit.SECONDS)

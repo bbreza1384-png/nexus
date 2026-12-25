@@ -46,7 +46,8 @@ class EngineSessionTest {
     private val engines = EngineManager(registry, EngineSelector(registry))
 
     private val driver = object : TunnelDriver {
-        override fun startEngine(serverId: Long?, directDns: String, prepared: () -> Unit) {
+        override fun startEngine(serverId: Long?, attempt: Attempt, prepared: () -> Unit) {
+        val directDns = attempt.directDns
             val ticket = engines.ticket()
             val requirements = EngineRequirements(ConfigFormat.GENERATED, "vless", setOf(EngineFeature.TUN))
             val plan = engines.prepare(requirements) { EngineConfiguration(it, requirements.format, "{}") }

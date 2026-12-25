@@ -186,6 +186,7 @@ class AutoConnector(
         const val MAX_TRIES = 5
         const val FRESH_MS = 10L * 60L * 1000L
         const val TEST_BUDGET_MS = 8_000L
-        const val CONNECT_TIMEOUT_MS = 25_000L
+        /** Long enough for every engine the service may try for one server. */
+        const val CONNECT_TIMEOUT_MS = 100_000L
     }
 }

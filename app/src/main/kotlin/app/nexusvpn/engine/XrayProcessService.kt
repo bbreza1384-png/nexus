@@ -59,6 +59,8 @@ private class RemoteProtector(private val remote: IBinder) : SocketProtector {
  */
 class XrayProcessService : Service() {
 
+    @Volatile private var running = false
+
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code !in XrayIpc.PING..XrayIpc.STOP) return super.onTransact(code, data, reply, flags)
@@ -83,6 +85,7 @@ class XrayProcessService : Service() {
                         XrayNative.start(requireNotNull(config), tun.detachFd(), RemoteProtector(remote))
                             ?.let { String(it) }
                     }.getOrElse { it.toString() }
+                    running = error == null
                     reply?.writeString(error)
                 }
                 XrayIpc.STATS -> reply?.writeLongArray(runCatching { XrayNative.stats() }.getOrNull())
@@ -96,4 +99,16 @@ class XrayProcessService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
+
+    /**
+     * Nobody is bound any more: the app closed the engine or its process died. A core that keeps running would
+     * hold the VPN interface with no way to protect its sockets.
+     */
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (running) {
+            runCatching { XrayNative.stop() }
+            Process.killProcess(Process.myPid())
+        }
+        return false
+    }
 }

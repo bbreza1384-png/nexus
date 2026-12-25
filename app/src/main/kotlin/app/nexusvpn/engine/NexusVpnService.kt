@@ -30,12 +30,14 @@ import app.nexusvpn.core.Redactor
 import app.nexusvpn.core.config.AppSettings
 import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.config.SplitMode
+import app.nexusvpn.core.engine.Attempt
 import app.nexusvpn.core.engine.ConfigConversion
 import app.nexusvpn.core.engine.ConfigFormat
 import app.nexusvpn.core.engine.ConversionInput
 import app.nexusvpn.core.engine.EngineError
 import app.nexusvpn.core.engine.EnginePreference
 import app.nexusvpn.core.engine.EngineManager
+import app.nexusvpn.core.engine.EnginePlan
 import app.nexusvpn.core.engine.EngineRequirements
 import app.nexusvpn.core.engine.IpRange
 import app.nexusvpn.core.engine.TunSpec
@@ -153,7 +155,30 @@ class NexusVpnService : VpnService() {
     }
 
     private val driver = object : TunnelDriver {
-        override fun startEngine(serverId: Long?, directDns: String, prepared: () -> Unit) {
+        private val memory by lazy { getSharedPreferences("engine_memory", Context.MODE_PRIVATE) }
+
+        override fun attempts(serverId: Long?): List<Attempt> {
+            val id = serverId ?: repo.selectedId()
+            val source = id?.let { repo.source(it) } ?: throw IllegalStateException("No configuration saved")
+            val settings = effectiveSettings()
+            val chosen = EnginePreference.fromIds(source.preferredEngine, settings.engine)
+            return EnginePlan.build(
+                payload = if (source.protocol == "json") null else source.config.payload,
+                settings = settings,
+                serverChoice = chosen.profile,
+                appChoice = chosen.user,
+                lastGood = memory.getString(id.toString(), null),
+                xrayAvailable = app.nexusvpn.BuildConfig.XRAY_INCLUDED &&
+                    "arm64-v8a" in android.os.Build.SUPPORTED_ABIS,
+            )
+        }
+
+        override fun succeeded(serverId: Long?, attempt: Attempt) {
+            val id = serverId ?: repo.selectedId() ?: return
+            memory.edit().putString(id.toString(), attempt.id).apply()
+        }
+
+        override fun startEngine(serverId: Long?, attempt: Attempt, prepared: () -> Unit) {
             // A stop made while the configuration is being prepared must cancel this start.
             val ticket = engines.ticket()
             applied = wanted()
@@ -162,23 +187,10 @@ class NexusVpnService : VpnService() {
             val settings = effectiveSettings()
             val source = id?.let { repo.source(it) } ?: throw IllegalStateException("No configuration saved")
             val requirements = EngineRequirements.forProfile(source.protocol, settings)
-            val chosen = EnginePreference.fromIds(source.preferredEngine, settings.engine)
-            val xray = app.nexusvpn.BuildConfig.XRAY_INCLUDED && "arm64-v8a" in android.os.Build.SUPPORTED_ABIS
-            val automatic = if (source.protocol == "json") null else app.nexusvpn.core.engine.EngineChoice.automatic(
-                source.config.payload, settings, secondTry = directDns == "https", xrayAvailable = xray,
-            )
-            // A server only Xray can run goes to Xray; a manual choice is otherwise respected.
-            val needsXray = source.protocol != "json" && app.nexusvpn.core.engine.EngineChoice.automatic(
-                source.config.payload, settings, secondTry = false, xrayAvailable = xray,
-            ) != null
-            val preference = if (automatic != null && (needsXray || (chosen.profile ?: chosen.user) == null)) {
-                EnginePreference(profile = automatic)
-            } else {
-                chosen
-            }
+            val preference = EnginePreference(profile = attempt.engine)
             // Selection, conversion and validation happen before anything is created.
             val plan = engines.prepare(requirements, preference) { type ->
-                conversion.convert(type, ConversionInput(source.protocol, source.config, settings, directDns))
+                conversion.convert(type, ConversionInput(source.protocol, source.config, settings, attempt.directDns))
             }
 
             var token = 0L

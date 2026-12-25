@@ -3,6 +3,8 @@ package app.nexusvpn.core.session
 import app.nexusvpn.core.ConnectionEvent
 import app.nexusvpn.core.ConnectionState
 import app.nexusvpn.core.ConnectionStateMachine
+import app.nexusvpn.core.engine.Attempt
+import app.nexusvpn.core.engine.EngineType
 import app.nexusvpn.core.health.Backoff
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,13 +36,22 @@ data class SessionStatus(
     val waiting: NetworkStatus?,
 )
 
+private class EngineHungException : IllegalStateException("The VPN engine did not start in time")
+
 /** The platform side of one VPN session. Calls are never made concurrently, except during [SessionController.destroy]. */
 interface TunnelDriver {
     /**
      * Starts the engine, which opens the VPN interface. [prepared] is called once the engine process is up.
      * A failure must leave an already open interface in place.
      */
-    fun startEngine(serverId: Long?, directDns: String, prepared: () -> Unit)
+    fun startEngine(serverId: Long?, attempt: Attempt, prepared: () -> Unit)
+
+    /** The ways to try this server, best first. Never empty. */
+    fun attempts(serverId: Long?): List<Attempt> =
+        listOf(Attempt(EngineType.SING_BOX, "udp"), Attempt(EngineType.SING_BOX, "https"))
+
+    /** [attempt] carried real traffic for this server. */
+    fun succeeded(serverId: Long?, attempt: Attempt) {}
 
     /** Stops the engine only. Never closes the VPN interface. Safe to call when nothing runs. */
     fun stopEngine()
@@ -248,13 +259,7 @@ class SessionController(
         if (protectedSession) blocking = driver.holdTunnel()
         publish()
         try {
-            startAttempt(null, "udp")
-            if (!probe()) {
-                // Plain DNS for the server name may be tampered with; try once over HTTPS.
-                startAttempt(null, "https")
-                requireProbe()
-            }
-            established()
+            connectSelected()
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -264,6 +269,31 @@ class SessionController(
                 keepRecovering()
             } else {
                 abandon(t)
+            }
+        }
+    }
+
+    /**
+     * Tries every planned way for the selected server. An engine that cannot even start moves on to the next
+     * way, the same as one that starts but carries no traffic.
+     */
+    private suspend fun connectSelected() {
+        val plan = driver.attempts(null)
+        for ((i, attempt) in plan.withIndex()) {
+            val last = i == plan.lastIndex
+            try {
+                startAttempt(null, attempt)
+                if (last) requireProbe() else check(probe()) { "no connectivity through the server" }
+                established()
+                driver.succeeded(null, attempt)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                currentCoroutineContext().ensureActive()
+                // A hung native call still occupies the engine slot: another engine cannot start beside it.
+                if (last || t is EngineHungException) throw t
+                listener.onAttemptFailed(t)
             }
         }
     }
@@ -290,7 +320,7 @@ class SessionController(
             awaitNetwork()
             // A failover target that worked is tried first; the last two attempts go back to the user's choice.
             val target = preferred?.takeIf { i < reconnectDelaysMs.size - 2 }
-            if (tryServer(target, if (i % 2 == 1) "https" else "udp")) return
+            if (tryServer(target, i)) return
             // An attempt that failed because the network vanished again does not count.
             if (driver.network() == NetworkStatus.AVAILABLE) i++
         }
@@ -312,7 +342,7 @@ class SessionController(
             awaitNetwork()
             if (!machine.dispatch(ConnectionEvent.RetryRequested)) return
             publish()
-            if (tryServer(null, if (round % 2 == 1) "https" else "udp")) return
+            if (tryServer(null, round)) return
             if (failover()) return
             enterBlocked(SessionFailure.RECOVERY_FAILED, null)
             round++
@@ -324,19 +354,26 @@ class SessionController(
         publish()
         val chosen = driver.selection()
         for (id in driver.failoverCandidates().take(3)) {
-            awaitNetwork()
-            if (tryServer(id, "udp")) {
-                failedOverTo = id to chosen
-                return true
+            val ways = runCatching { driver.attempts(id).size }.getOrDefault(1)
+            for (turn in 0 until ways) {
+                awaitNetwork()
+                if (tryServer(id, turn)) {
+                    failedOverTo = id to chosen
+                    return true
+                }
             }
         }
         return false
     }
 
-    private suspend fun tryServer(serverId: Long?, directDns: String): Boolean = try {
-        startAttempt(serverId, directDns)
+    /** One try; [turn] picks the way from the server's plan, wrapping around. */
+    private suspend fun tryServer(serverId: Long?, turn: Int): Boolean = try {
+        val plan = driver.attempts(serverId)
+        val attempt = plan[turn % plan.size]
+        startAttempt(serverId, attempt)
         requireProbe()
         established()
+        driver.succeeded(serverId, attempt)
         if (serverId == null) failedOverTo = null
         true
     } catch (e: CancellationException) {
@@ -361,7 +398,7 @@ class SessionController(
         check(probe()) { "no connectivity through the server" }
     }
 
-    private suspend fun startAttempt(serverId: Long?, directDns: String) {
+    private suspend fun startAttempt(serverId: Long?, attempt: Attempt) {
         currentCoroutineContext().ensureActive()
         driver.stopEngine()
         // The native call cannot be interrupted, so it runs aside and is given up on after a time limit.
@@ -370,13 +407,13 @@ class SessionController(
             runCatching {
                 // Replaced before this thread was scheduled: a stop must not be followed by a new engine.
                 if (!operation.isActive) throw EngineStartAbortedException()
-                driver.startEngine(serverId, directDns) { machine.dispatch(ConnectionEvent.EngineStarted) }
+                driver.startEngine(serverId, attempt) { machine.dispatch(ConnectionEvent.EngineStarted) }
             }
         }
         val result = withContext(NonCancellable) { withTimeoutOrNull(startTimeoutMs) { call.await() } }
         if (result == null) {
             driver.stopEngine()
-            throw IllegalStateException("The VPN engine did not start in time")
+            throw EngineHungException()
         }
         currentCoroutineContext().ensureActive()
         result.getOrThrow()
