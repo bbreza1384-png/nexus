@@ -1,5 +1,6 @@
 package app.nexusvpn.engine
 
+import app.nexusvpn.core.diagnostics.SocketProtection
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -131,7 +132,7 @@ private class ProtectBinder(private val service: VpnService) : Binder() {
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code != XrayIpc.PROTECT) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(XrayIpc.DESCRIPTOR)
-        val ok = ParcelFileDescriptor.CREATOR.createFromParcel(data).use { service.protect(it.fd) }
+        val ok = ParcelFileDescriptor.CREATOR.createFromParcel(data).use { SocketProtection.record(service.protect(it.fd)) }
         reply?.writeInt(if (ok) 1 else 0)
         return true
     }

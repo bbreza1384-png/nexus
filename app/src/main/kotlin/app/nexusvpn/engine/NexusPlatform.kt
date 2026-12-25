@@ -1,5 +1,6 @@
 package app.nexusvpn.engine
 
+import app.nexusvpn.core.diagnostics.SocketProtection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
@@ -41,7 +42,7 @@ class NexusPlatform(
     fun applyUnderlyingNetwork() = monitor.applyUnderlying()
 
     override fun autoDetectInterfaceControl(fd: Int) {
-        if (!service.protect(fd)) throw IllegalStateException("VpnService.protect failed for fd $fd")
+        if (!SocketProtection.record(service.protect(fd))) throw IllegalStateException("VpnService.protect failed for fd $fd")
     }
 
     override fun cancelNotification(identifier: String?, id: Int) {}

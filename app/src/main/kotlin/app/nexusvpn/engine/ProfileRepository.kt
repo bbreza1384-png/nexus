@@ -1,5 +1,6 @@
 package app.nexusvpn.engine
 
+import app.nexusvpn.core.session.ConfigRevision
 import android.content.Context
 import app.nexusvpn.core.engine.StoredEngineConfig
 import app.nexusvpn.core.config.AppSettings
@@ -67,7 +68,15 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
 
     fun select(id: Long) {
         selectedFile.writeAtomic(id.toString())
+        ConfigRevision.bump()
     }
+
+    private fun clearSelection() {
+        selectedFile.delete()
+        ConfigRevision.bump()
+    }
+
+    fun name(id: Long): String? = db.nexusQueries.selectProfileById(id).executeAsOneOrNull()?.name
 
     fun selected(): Item? {
         val id = selectedId() ?: return null
@@ -126,7 +135,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         }
         db.nexusQueries.deleteProfile(id)
         if (wasSelected) {
-            selectedFile.delete()
+            clearSelection()
             list().firstOrNull()?.let { select(it.id) }
         }
     }
@@ -211,7 +220,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         left.filter { it.name in favorites }.forEach { toggleFavorite(it.id, true) }
         left.forEach { item -> engines[item.name]?.let { setPreferredEngine(item.id, it) } }
         if (selectedName != null) {
-            selectedFile.delete()
+            clearSelection()
             (left.firstOrNull { it.name == selectedName } ?: left.firstOrNull())?.let { select(it.id) }
         }
     }
@@ -231,7 +240,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val selected = selectedId()
         db.nexusQueries.deleteProfilesByGroup(group)
         if (selected != null && selected in ids) {
-            selectedFile.delete()
+            clearSelection()
             list().firstOrNull()?.let { select(it.id) }
         }
         return ids.size
@@ -257,5 +266,6 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     /** [engine] null means automatic. */
     fun setPreferredEngine(id: Long, engine: String?) {
         db.nexusQueries.setPreferredEngine(engine, id)
+        ConfigRevision.bump()
     }
 }

@@ -78,7 +78,11 @@ fun LabScreen(onBack: () -> Unit) {
         }
     }
 
+    val diagnostics = diagnosticRows()
+    val labels = diagnostics.map { stringResource(it.first) to it.second }
+
     Page(stringResource(R.string.lab_title), onBack) {
+        item { DiagnosticsCard(diagnostics) }
         item {
             NexusCard(Modifier.fillMaxWidth()) {
                 CardHeader(NexusIcons.Bolt, stringResource(R.string.lab_speed))
@@ -182,7 +186,7 @@ fun LabScreen(onBack: () -> Unit) {
                 events.take(12).forEach { e -> Metric(stateLabel(e.state), stamp(e.at)) }
                 NexusGhostButton(
                     text = stringResource(R.string.lab_report),
-                    onClick = { shareText(context, report(context, state, bridge.lastError.value, events, results)) },
+                    onClick = { shareText(context, report(context, state, bridge.lastError.value, events, results, labels)) },
                     icon = NexusIcons.Share,
                     modifier = Modifier.padding(top = 14.dp),
                 )
@@ -231,6 +235,7 @@ private fun report(
     lastError: String?,
     events: List<ConnectionHistory.Event>,
     results: List<LabStore.Entry>,
+    diagnostics: List<Pair<String, String>>,
 ): String {
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
     val text = buildString {
@@ -238,6 +243,8 @@ private fun report(
         appendLine("State: $state")
         // Error messages from the engine may name the server, so hosts and IP addresses are masked.
         if (lastError != null) appendLine("Last error: " + Redactor.maskHosts(lastError))
+        appendLine("--- diagnostics")
+        diagnostics.forEach { appendLine("${it.first}: ${it.second}") }
         appendLine("--- timeline")
         events.forEach { appendLine("${stamp(it.at)} ${it.state}") }
         appendLine("--- speed tests")

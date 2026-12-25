@@ -46,6 +46,9 @@ import app.nexusvpn.core.health.HealthSchedule
 import app.nexusvpn.core.health.HealthTracker
 import app.nexusvpn.core.i
 import app.nexusvpn.core.security.ConfigInspector
+import app.nexusvpn.core.diagnostics.SocketProtection
+import app.nexusvpn.core.session.ConfigRevision
+import app.nexusvpn.core.session.watchConfigDrift
 import app.nexusvpn.core.session.NetworkGate
 import app.nexusvpn.core.session.NetworkStatus
 import app.nexusvpn.core.session.SessionController
@@ -165,6 +168,7 @@ class NexusVpnService : VpnService() {
             }
 
             var token = 0L
+            SocketProtection.reset()
             guard.engineStarting()
             engines.start(
                 prepared = plan,
@@ -396,20 +400,16 @@ class NexusVpnService : VpnService() {
             )
             coroutineContext.job.invokeOnCompletion { runCatching { unregisterReceiver(screenOn) } }
             launch {
-                var seen = applied
-                while (isActive) {
-                    delay(1_500)
-                    // Settings cannot be edited with the screen off, so the files are not read then.
-                    if (!power.isInteractive || applied == null) continue
-                    // A failed read (storage) must not end the watcher.
-                    val now = runCatching { wanted() }.getOrNull() ?: continue
-                    // Stable for two ticks, so typing in a rules field does not restart on every key.
-                    if (now != applied && now == seen) {
-                        if (bridge.machine.state.value == ConnectionState.CONNECTED) controller.connectionLost(rebuild = true)
-                        else if (controller.blocking) controller.retry()
-                    }
-                    seen = now
-                }
+                watchConfigDrift(
+                    revision = ConfigRevision.value,
+                    state = bridge.machine.state,
+                    settleMs = 2_000,
+                    applied = { applied },
+                    wanted = ::wanted,
+                    blocking = { controller.blocking },
+                    rebuild = { controller.connectionLost(rebuild = true) },
+                    retry = { controller.retry() },
+                )
             }
             var generation = tunnel.generation
             while (isActive) {
@@ -463,19 +463,24 @@ class NexusVpnService : VpnService() {
     private fun healthCheck(): Boolean =
         probe("https://www.gstatic.com/generate_204") || probe("https://cp.cloudflare.com/generate_204")
 
-    private fun probe(url: String): Boolean = try {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 5_000
-        c.readTimeout = 5_000
-        c.instanceFollowRedirects = false
-        // A kept-alive connection from before the tunnel could answer without going through it.
-        c.useCaches = false
-        c.setRequestProperty("Connection", "close")
-        val code = c.responseCode
-        c.disconnect()
-        code == 204 || code == 200
-    } catch (e: Exception) {
-        false
+    private fun probe(url: String): Boolean {
+        var c: HttpURLConnection? = null
+        return try {
+            c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 5_000
+            c.readTimeout = 5_000
+            c.instanceFollowRedirects = false
+            // A kept-alive connection from before the tunnel could answer without going through it.
+            c.useCaches = false
+            c.setRequestProperty("Connection", "close")
+            val code = c.responseCode
+            code == 204 || code == 200
+        } catch (e: Exception) {
+            false
+        } finally {
+            // Also after a timeout, so failed checks do not hold their sockets.
+            c?.disconnect()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -611,7 +616,7 @@ class NexusVpnService : VpnService() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_nexus)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(listOfNotNull(text, repo.list().firstOrNull { it.id == bridge.activeServer.value }?.name).joinToString(" · "))
+            .setContentText(listOfNotNull(text, bridge.activeServer.value?.let { repo.name(it) }).joinToString(" · "))
             .setStyle(NotificationCompat.BigTextStyle())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
