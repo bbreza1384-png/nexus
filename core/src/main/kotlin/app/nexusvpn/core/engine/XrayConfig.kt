@@ -46,6 +46,8 @@ object XrayConfigBuilder {
         "224.0.0.0/4", "255.255.255.255/32", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
     )
 
+    private val TUNNEL_RANGES = listOf("172.19.0.0/30", "fdfe:dcba:9876::/126")
+
     fun build(source: Map<String, Any?>, settings: AppSettings): String {
         val proxy = XrayOutbound.translate(source)
         val strategy = if (settings.ipv6) "UseIP" else "UseIPv4"
@@ -75,6 +77,8 @@ object XrayConfigBuilder {
             rule("inboundTag" to listOf("tun-in"), "port" to "53", "outboundTag" to "dns-out"),
             // QUIC is refused so apps switch to TCP at once, as with sing-box.
             rule("network" to "udp", "port" to "443", "outboundTag" to "block"),
+            // Nothing but DNS lives on the tunnel's own addresses; "direct" would leak it to the local network.
+            rule("inboundTag" to listOf("tun-in"), "ip" to TUNNEL_RANGES, "outboundTag" to "block"),
             rule("ip" to PRIVATE_RANGES, "outboundTag" to "direct"),
             // IPv6 off: still captured, then refused.
             if (settings.ipv6) null else rule("ip" to listOf("::/0"), "outboundTag" to "block"),

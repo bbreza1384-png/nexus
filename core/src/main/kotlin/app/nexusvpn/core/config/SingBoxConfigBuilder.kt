@@ -65,6 +65,11 @@ object SingBoxConfigBuilder {
                     // Rejecting it makes them switch to TCP immediately.
                     linkedMapOf<String, Any?>("network" to "udp", "port" to listOf(443), "action" to "reject")
                         .takeUnless { Protocols.isUdp(proxy["type"].toString()) },
+                    // Android may try DoT on the VPN's own DNS address. It exists only inside the tunnel, and
+                    // sending it "direct" would let a LAN device with that address receive the queries.
+                    linkedMapOf<String, Any?>(
+                        "ip_cidr" to listOf("172.19.0.0/30", "fdfe:dcba:9876::/126"), "action" to "reject",
+                    ),
                     linkedMapOf<String, Any?>("ip_is_private" to true, "outbound" to "direct"),
                     // IPv6 off: still captured by the tunnel, then refused, so apps fall back to IPv4 at once.
                     linkedMapOf<String, Any?>("ip_version" to 6, "action" to "reject").takeUnless { settings.ipv6 },

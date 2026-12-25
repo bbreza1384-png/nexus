@@ -447,7 +447,11 @@ class NexusVpnService : VpnService() {
     /** A blocked session has no engine watching the network, so the service watches too. */
     private fun watchNetworks() {
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = controller.retry(byUser = false)
+            override fun onAvailable(network: Network) {
+                controller.retry(byUser = false)
+                // A new network can strand the engine's connections; check soon instead of at the next period.
+                nudge.trySend(Unit)
+            }
         }
         val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, cb) }

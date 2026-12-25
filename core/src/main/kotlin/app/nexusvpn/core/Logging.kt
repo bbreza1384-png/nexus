@@ -17,7 +17,7 @@ object Redactor {
     private val webCredentials = Regex("""(?i)\b(https?)://[^\s/"'<>]+@[^\s"'<>]+""")
     private val webPath = Regex("""(?i)\b(https?://[^\s/"'<>?#]+)[/?#][^\s"'<>]+""")
     private val secretField = Regex(
-        """(?i)("?\b(?:password|passwd|private_key_passphrase|private_key|pre_shared_key|public_key|short_id|token|secret|auth_str|uuid)"?\s*[:=]\s*)("[^"]*"|[^\s,}&]+)""",
+        """(?i)("?\b(?:password|passwd|private_key_passphrase|private_key|pre_shared_key|public_key|short_id|token|secret|auth_str|uuid|pass|publicKey|shortId|privateKey)"?\s*[:=]\s*)("[^"]*"|[^\s,}&]+)""",
     )
     private val pem = Regex("""-----BEGIN [A-Z ]*KEY-----[\s\S]*?(-----END [A-Z ]*KEY-----|$)""")
     private val uuid = Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b""")
