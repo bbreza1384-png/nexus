@@ -112,6 +112,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     val autoOn = remember { settingsStore.load().autoFastest }
     val autoPhase by auto.phase.collectAsState()
     val state by bridge.machine.state.collectAsState()
+    val degraded by bridge.degraded.collectAsState()
     val error by bridge.lastError.collectAsState()
     val blocking by bridge.blocking.collectAsState()
     val since by clock.connectedSince.collectAsState()
@@ -341,8 +342,8 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                     }
                 }
             }
-            val check = ipResult
-            if (state == ConnectionState.CONNECTED && !checking && check != null && check.error != null) {
+            // The same health check that decides about reconnecting, so the warning agrees with the state.
+            if (state == ConnectionState.CONNECTED && degraded) {
                 NexusCard(Modifier.fillMaxWidth(), tint = p.warning) {
                     Text(stringResource(R.string.dash_no_traffic), style = MaterialTheme.typography.bodyMedium, color = p.warning)
                 }

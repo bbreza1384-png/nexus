@@ -3,6 +3,7 @@ package app.nexusvpn.engine
 import android.content.Context
 import app.nexusvpn.core.config.Protocols
 import app.nexusvpn.core.ConnectionState
+import app.nexusvpn.core.bench.ConnectOrder
 import app.nexusvpn.core.bench.ProbeResult
 import app.nexusvpn.core.bench.Ranking
 import app.nexusvpn.core.bench.ServerTester
@@ -128,12 +129,15 @@ class AutoConnector(
         val saved = probes.load()
         val now = System.currentTimeMillis()
         val results = HashMap<Long, ProbeResult>()
+        val history = probes.history()
         for (s in testable) {
             val r = saved[s.id]
             if (r != null && now - r.testedAt < FRESH_MS) results[s.id] = r
         }
         val todo = testable.filter { it.id !in results }.map { Target(it.id, it.host, it.port) }
-        if (todo.isNotEmpty()) {
+        // With a server that recently carried traffic, connect at once instead of testing everything first.
+        val proven = servers.any { ConnectOrder.isProven(history[it.id], now) }
+        if (todo.isNotEmpty() && !proven) {
             // Whatever has answered when the time budget ends is used; slow or dead servers never hold the connect up.
             withTimeoutOrNull(TEST_BUDGET_MS) {
                 ServerTester(SocketConnector(), parallelism = 20, attempts = 2, timeoutMs = 2500, gapMs = 100)
@@ -148,10 +152,12 @@ class AutoConnector(
             .sortedBy { Ranking.score(snapshot[it.id]) }
         val udpOnly = servers.filter { Protocols.isUdp(it.protocol) }
         val unanswered = testable.filter { snapshot[it.id] == null }
-        return good + udpOnly + unanswered + servers.filter { it.protocol == "json" }
+        val byTcp = good + udpOnly + unanswered + servers.filter { it.protocol == "json" }
+        return ConnectOrder.apply(byTcp, history, now) { it.id }
     }
 
     private suspend fun connectAndVerify(context: Context): Boolean {
+        val id = profiles.selectedId()
         runCatching { bridge.start(context) }
         val began = awaitState(setOf(ConnectionState.PREPARING, ConnectionState.CONNECTING, ConnectionState.CONNECTED), 6_000L)
         if (began == null) {
@@ -160,15 +166,21 @@ class AutoConnector(
         }
         val ended = awaitState(setOf(ConnectionState.CONNECTED, ConnectionState.ERROR), CONNECT_TIMEOUT_MS)
         if (ended != ConnectionState.CONNECTED) {
+            id?.let { probes.remember(it, null) }
             hardStop(context)
             return false
         }
         delay(800L)
         for (attempt in 0 until 2) {
-            if (IpCheck.fetch().error == null) return true
+            if (IpCheck.fetch().error == null) {
+                val delayMs = SpeedTester.ping() ?: UNKNOWN_DELAY_MS
+                id?.let { probes.remember(it, delayMs) }
+                return true
+            }
             if (bridge.machine.state.value != ConnectionState.CONNECTED) break
             delay(500L)
         }
+        id?.let { probes.remember(it, null) }
         hardStop(context)
         return false
     }
@@ -184,6 +196,7 @@ class AutoConnector(
 
     private companion object {
         const val MAX_TRIES = 5
+        const val UNKNOWN_DELAY_MS = 9_999L
         const val FRESH_MS = 10L * 60L * 1000L
         const val TEST_BUDGET_MS = 8_000L
         /** Long enough for every engine the service may try for one server. */

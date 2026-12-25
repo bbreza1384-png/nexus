@@ -550,7 +550,8 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
         testStartedAt = System.currentTimeMillis()
         testJob = scope.launch {
             try {
-                ServerTester(SocketConnector()).testAll(targets, onResult = { r -> results[r.id] = r })
+                ServerTester(SocketConnector(), parallelism = 20, attempts = 2, timeoutMs = 2500, gapMs = 100)
+                    .testAll(targets, onResult = { r -> results[r.id] = r })
             } finally {
                 testing = false
                 runCatching { store.save(results.values.toList()) }

@@ -263,6 +263,7 @@ class NexusVpnService : VpnService() {
     private val listener = object : SessionListener {
         override fun onStatus(status: SessionStatus) {
             bridge.setStatus(status.blocking, status.waiting)
+            if (status.state != ConnectionState.CONNECTED) bridge.setDegraded(false)
             publishSystemProtection()
             if (status.state != lastState) {
                 lastState = status.state
@@ -475,6 +476,7 @@ class NexusVpnService : VpnService() {
                 if (generation != tunnel.generation) {
                     generation = tunnel.generation
                     tracker.record(true)
+                    bridge.setDegraded(false)
                 }
                 if (bridge.machine.state.value != ConnectionState.CONNECTED) {
                     tracker.record(true)
@@ -483,6 +485,7 @@ class NexusVpnService : VpnService() {
                 val ok = healthCheck()
                 // The engine was replaced while the request was running.
                 if (generation != tunnel.generation) continue
+                bridge.setDegraded(!ok)
                 if (!ok) {
                     logger.w(TAG, "health check failed (${tracker.consecutiveFailures + 1})")
                     journal.record("health_check_failed", "${tracker.consecutiveFailures + 1}")

@@ -25,6 +25,13 @@ class EngineBridge(val machine: ConnectionStateMachine) {
     private val _waiting = MutableStateFlow<NetworkStatus?>(null)
     val waiting: StateFlow<NetworkStatus?> = _waiting.asStateFlow()
 
+    /** True while the service's last health check failed. */
+    private val _degraded = MutableStateFlow(false)
+    val degraded: StateFlow<Boolean> = _degraded.asStateFlow()
+    fun setDegraded(value: Boolean) {
+        _degraded.value = value
+    }
+
     fun setStatus(blocking: Boolean, waiting: NetworkStatus?) {
         _blocking.value = blocking
         _waiting.value = waiting
