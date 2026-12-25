@@ -17,7 +17,6 @@ import (
 	"syscall"
 
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/transport/internet"
 )
 
@@ -100,8 +99,8 @@ func nexusStats(uplink, downlink *C.longlong) C.int {
 	if instance == nil {
 		return 0
 	}
-	manager, ok := instance.GetFeature(stats.ManagerType()).(stats.Manager)
-	if !ok {
+	manager := instance.Stats
+	if manager == nil {
 		return 0
 	}
 	// A counter appears with the first connection that uses it, so a missing one means no traffic yet.
