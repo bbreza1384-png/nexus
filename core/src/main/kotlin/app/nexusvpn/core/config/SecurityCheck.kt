@@ -20,7 +20,9 @@ object SecurityCheck {
         val hasTls = tls?.get("enabled") == true
         if (tls?.get("insecure") == true) result.add(Issue.NO_CERTIFICATE_CHECK)
         val plain = when (outbound["type"]) {
-            "vless", "trojan", "http" -> !hasTls
+            // VLESS Encryption (ML-KEM) protects the traffic without a TLS layer.
+            "vless" -> !hasTls && (outbound["encryption"] as? String ?: "none") == "none"
+            "trojan", "http" -> !hasTls
             "vmess" -> !hasTls && outbound["security"] in listOf("none", "zero")
             "shadowsocks" -> outbound["method"] in listOf("none", "plain")
             "socks" -> true

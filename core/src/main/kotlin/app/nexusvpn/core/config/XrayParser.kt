@@ -79,7 +79,8 @@ internal object XrayParser : DocumentParser {
                         "ps" to name, "add" to host, "port" to port, "id" to user.str("id"), "aid" to user.str("alterId"),
                         "scy" to user.str("security"), "net" to q["type"], "tls" to if (q["security"] == "tls") "tls" else null,
                         "sni" to q["sni"], "alpn" to q["alpn"], "fp" to q["fp"], "host" to q["host"],
-                        "path" to (q["serviceName"] ?: q["path"]), "type" to q["headerType"], "insecure" to q["insecure"],
+                        "path" to (q["serviceName"] ?: q["path"]), "type" to (q["mode"] ?: q["headerType"]), "insecure" to q["insecure"],
+                        "extra" to q["extra"],
                     ),
                 )
             }
@@ -137,6 +138,14 @@ internal object XrayParser : DocumentParser {
                 val t = stream.child(key)
                 q["path"] = t.str("path")
                 q["host"] = t.list("host").firstOrNull() ?: t.child("headers").str("Host", "host")
+            }
+            "xhttp", "splithttp" -> {
+                val key = if (stream.raw("xhttpSettings") != null) "xhttpSettings" else "splithttpSettings"
+                val t = stream.child(key)
+                q["path"] = t.str("path")
+                q["host"] = t.str("host") ?: t.child("headers").str("Host", "host")
+                q["mode"] = t.str("mode")
+                q["extra"] = t.raw("extra")?.let { MiniJson.write(it) }
             }
             "grpc" -> {
                 val grpc = stream.child("grpcSettings")

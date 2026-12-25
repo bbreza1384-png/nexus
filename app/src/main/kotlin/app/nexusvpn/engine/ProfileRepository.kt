@@ -149,6 +149,9 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
         val failed = mutableListOf<String>()
         // The same warning for many servers is shown once, with a count.
         val warnings = linkedMapOf<String, Int>()
+        // Read once and written once: doing it per server is very slow for large subscriptions.
+        val removedByUser = if (group != null) hidden() else emptySet()
+        val listed = if (group != null) members().toMutableSet() else mutableSetOf()
         for (item in items) {
             val inserted: Boolean
             val notes: List<String>
@@ -159,11 +162,11 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
                 }
                 is ImportItem.Ok -> {
                     val l = item.link
-                    inserted = insert(l.name ?: l.server, l.protocol, l.server, l.port, StoredProfile.encode(l), item.fingerprint, group)
+                    inserted = insert(l.name ?: l.server, l.protocol, l.server, l.port, StoredProfile.encode(l), item.fingerprint, group, removedByUser, listed)
                     notes = l.warnings
                 }
                 is ImportItem.FullConfig -> {
-                    inserted = insert("sing-box JSON", "json", "-", 0, item.json, item.fingerprint, group)
+                    inserted = insert("sing-box JSON", "json", "-", 0, item.json, item.fingerprint, group, removedByUser, listed)
                     notes = item.warnings
                 }
             }
@@ -174,15 +177,17 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
                 duplicates++
             }
         }
+        if (group != null) saveMembers(listed)
         if (selectedId() == null) list().firstOrNull()?.let { select(it.id) }
         return ImportReport(added, duplicates, failed, warnings.map { (note, n) -> if (n > 1) "$note (×$n)" else note })
     }
 
     private fun insert(
         name: String, protocol: String, host: String, port: Int, config: String, fingerprint: String, group: String?,
+        removedByUser: Set<String>, listed: MutableSet<String>,
     ): Boolean {
-        if (group != null && "$group $fingerprint" in hidden()) return false
-        if (group != null) saveMembers(members() + "$group $fingerprint")
+        if (group != null && "$group $fingerprint" in removedByUser) return false
+        if (group != null) listed.add("$group $fingerprint")
         if (db.nexusQueries.profileIdByFingerprint(fingerprint).executeAsOneOrNull() != null) {
             // A server added by hand stays the user's; one from this subscription follows a rename.
             if (group != null) db.nexusQueries.renameProfile(name, fingerprint, group)
@@ -214,16 +219,24 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
             .filter { it.fingerprint !in keep && !handOver(it.id, it.fingerprint, group) }
         if (stale.isEmpty()) return
         val selected = selectedId()
-        val selectedName = stale.firstOrNull { it.id == selected }?.name
-        val favorites = stale.filter { it.favorite != 0L }.map { it.name }.toSet()
-        val engines = stale.mapNotNull { row -> row.preferredEngine?.let { row.name to it } }.toMap()
+        val oldSelected = stale.firstOrNull { it.id == selected }
         stale.forEach { db.nexusQueries.deleteProfile(it.id) }
         val left = list()
-        left.filter { it.name in favorites }.forEach { toggleFavorite(it.id, true) }
-        left.forEach { item -> engines[item.name]?.let { setPreferredEngine(item.id, it) } }
-        if (selectedName != null) {
+        // Names are not unique: the same address wins, a name alone counts only when a single server has it.
+        fun heir(name: String, host: String, port: Long): Item? {
+            val sameName = left.filter { it.name == name }
+            return sameName.firstOrNull { it.host == host && it.port.toLong() == port } ?: sameName.singleOrNull()
+        }
+        for (old in stale) {
+            val next = heir(old.name, old.host, old.port) ?: continue
+            if (old.favorite != 0L) toggleFavorite(next.id, true)
+            old.preferredEngine?.let { setPreferredEngine(next.id, it) }
+        }
+        if (oldSelected != null) {
             clearSelection()
-            (left.firstOrNull { it.name == selectedName } ?: left.firstOrNull())?.let { select(it.id) }
+            val next = heir(oldSelected.name, oldSelected.host, oldSelected.port)
+                ?: left.firstOrNull { it.name == oldSelected.name } ?: left.firstOrNull()
+            next?.let { select(it.id) }
         }
     }
 

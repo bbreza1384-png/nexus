@@ -35,7 +35,8 @@ object ShareLink {
         val fragment = "#" + encode(name)
         return when (outbound["type"]) {
             "vless" -> {
-                val q = linkedMapOf("encryption" to "none")
+                // VLESS Encryption keys are part of the server: without them the link does not connect.
+                val q = linkedMapOf("encryption" to (outbound["encryption"]?.toString() ?: "none"))
                 outbound["flow"]?.let { q["flow"] = it.toString() }
                 val encoding = outbound["packet_encoding"]?.toString()
                 if (encoding != "xudp") q["packetEncoding"] = encoding ?: "none"
@@ -164,6 +165,9 @@ object ShareLink {
         q["allowInsecure"]?.let { json["allowInsecure"] = it }
         q["host"]?.let { json["host"] = it }
         (q["serviceName"] ?: q["path"])?.let { json["path"] = it }
+        // The VMess form keeps the XHTTP mode in "type".
+        q["mode"]?.let { json["type"] = it }
+        q["extra"]?.let { json["extra"] = it }
         return "vmess://" + base64(MiniJson.write(json))
     }
 
@@ -220,6 +224,9 @@ object ShareLink {
         val host = (t["headers"] as? Map<*, *>)?.get("Host") ?: t["host"]
         val first = if (host is List<*>) host.firstOrNull() else host
         first?.let { q["host"] = it.toString() }
+        // XHTTP only.
+        t["mode"]?.let { q["mode"] = it.toString() }
+        t["extra"]?.let { q["extra"] = MiniJson.write(it) }
     }
 
     private fun str(o: Map<*, *>, key: String) = o[key]?.toString().orEmpty()

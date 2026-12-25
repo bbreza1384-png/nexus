@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import app.nexusvpn.R
 import app.nexusvpn.core.config.SplitMode
 import app.nexusvpn.core.diagnostics.EventJournal
+import app.nexusvpn.core.config.SecurityCheck
 import app.nexusvpn.core.security.SecurityEvaluator
 import app.nexusvpn.core.security.SecurityInput
 import app.nexusvpn.core.security.SecurityState
@@ -89,8 +90,13 @@ fun SecurityScreen(onBack: () -> Unit) {
             summary = repo.securitySummary()
         }
     }
-    val selectedName = remember(state) { repo.selected()?.name }
-    val weak = summary?.let { selectedName != null && (selectedName in it.unencrypted || selectedName in it.noCertificateCheck) } ?: false
+    // By id, not by name: a subscription can give the same name to several servers.
+    var weak by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        weak = withContext(Dispatchers.IO) {
+            repo.selected()?.let { repo.outbound(it.id) }?.let { SecurityCheck.issues(it).isNotEmpty() } ?: false
+        }
+    }
     val facts by bridge.facts.collectAsState()
     val blocking by bridge.blocking.collectAsState()
     val settingsStore: SettingsStore = koinInject()

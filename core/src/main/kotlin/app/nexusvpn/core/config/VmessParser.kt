@@ -53,6 +53,13 @@ object VmessParser : LinkParser {
             tq["serviceName"] = it
         }
         field("type")?.let { tq["headerType"] = it }
+        if (tq["type"]?.lowercase() in listOf("xhttp", "splithttp")) {
+            field("type")?.takeIf { it != "none" }?.let { tq["mode"] = it }
+            when (val extra = obj["extra"]) {
+                is Map<*, *> -> tq["extra"] = MiniJson.write(extra)
+                is String -> if (extra.isNotBlank()) tq["extra"] = extra
+            }
+        }
         transportBlock(tq)?.let { out["transport"] = it }
         if (field("net") == "grpc" && field("type") == "multi") warnings += "gRPC multi mode is not supported by sing-box"
         return ParsedLink("vmess", server, port, field("ps"), out, warnings)

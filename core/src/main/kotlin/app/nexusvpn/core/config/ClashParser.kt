@@ -63,7 +63,7 @@ internal object ClashParser : DocumentParser {
                         "aid" to f.str("alterId"), "scy" to f.str("cipher"), "net" to q["type"],
                         "tls" to if (q["security"] == "tls") "tls" else null, "sni" to q["sni"], "alpn" to q["alpn"],
                         "fp" to q["fp"], "host" to q["host"], "path" to (q["serviceName"] ?: q["path"]),
-                        "type" to q["headerType"], "insecure" to q["insecure"],
+                        "type" to (q["mode"] ?: q["headerType"]), "insecure" to q["insecure"],
                     ),
                 )
             }
@@ -191,6 +191,12 @@ internal object ClashParser : DocumentParser {
                 }
                 q["path"] = path
                 if (ws.flag("v2ray-http-upgrade")) q["type"] = "httpupgrade"
+            }
+            "xhttp" -> {
+                val x = f.child("xhttp-opts")
+                q["path"] = x.str("path")
+                q["host"] = x.str("host") ?: x.child("headers").str("Host", "host")
+                q["mode"] = x.str("mode")
             }
             "grpc" -> q["serviceName"] = f.child("grpc-opts").str("grpc-service-name")
             "h2" -> {
