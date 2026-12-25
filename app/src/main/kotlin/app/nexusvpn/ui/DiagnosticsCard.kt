@@ -51,7 +51,7 @@ import org.koin.compose.koinInject
 
 /** Label and value rows. Only states and counts: no addresses, server names or credentials. */
 @Composable
-internal fun diagnosticRows(): List<Pair<Int, String>> {
+internal fun connectionDiagnosticRows(): List<Pair<Int, String>> {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val bridge: EngineBridge = koinInject()
@@ -81,17 +81,17 @@ internal fun diagnosticRows(): List<Pair<Int, String>> {
 
     val tunnel = stringResource(
         when {
-            blocking -> R.string.diag_tun_blocking
-            state == ConnectionState.CONNECTED -> R.string.diag_tun_active
-            state == ConnectionState.DISCONNECTED -> R.string.diag_tun_none
-            else -> R.string.diag_unknown
+            blocking -> R.string.conn_diag_tun_blocking
+            state == ConnectionState.CONNECTED -> R.string.conn_diag_tun_active
+            state == ConnectionState.DISCONNECTED -> R.string.conn_diag_tun_none
+            else -> R.string.conn_diag_unknown
         },
     )
     val net = stringResource(
         when (network) {
-            NetworkStatus.NONE -> R.string.diag_net_none
-            NetworkStatus.CAPTIVE_PORTAL -> R.string.diag_net_captive
-            else -> R.string.diag_net_ok
+            NetworkStatus.NONE -> R.string.conn_diag_net_none
+            NetworkStatus.CAPTIVE_PORTAL -> R.string.conn_diag_net_captive
+            else -> R.string.conn_diag_net_ok
         },
     )
     // Read from the generated configuration; this is not a leak test.
@@ -99,25 +99,25 @@ internal fun diagnosticRows(): List<Pair<Int, String>> {
     val ipv6 = protection(facts?.ipv6Protected)
     val connected = since?.let { DateUtils.formatElapsedTime(maxOf(0L, tick - it) / 1000) } ?: "—"
     val engineText = engine.type?.takeIf { engine.phase == EnginePhase.RUNNING }?.displayName
-        ?: stringResource(R.string.diag_engine_stopped)
+        ?: stringResource(R.string.conn_diag_engine_stopped)
     // The counters change without notifying Compose; the tick redraws them.
     val sockets = if (tick >= 0 && SocketProtection.succeeded + SocketProtection.failures > 0) {
-        stringResource(R.string.diag_socket_counts, SocketProtection.succeeded, SocketProtection.failures)
+        stringResource(R.string.conn_diag_socket_counts, SocketProtection.succeeded, SocketProtection.failures)
     } else {
-        stringResource(R.string.diag_socket_none)
+        stringResource(R.string.conn_diag_socket_none)
     }
 
     return listOf(
-        R.string.diag_vpn to stateLabelText(state),
-        R.string.diag_tun to tunnel,
-        R.string.diag_engine to engineText,
-        R.string.diag_network to net,
-        R.string.diag_dns to dns,
-        R.string.diag_ipv6 to ipv6,
-        R.string.diag_duration to connected,
-        R.string.diag_reconnects to SessionStats.reconnects(events.map { it.state }).toString(),
-        R.string.diag_sockets to sockets,
-        R.string.diag_error to (error?.let { Redactor.maskHosts(Redactor.redact(it)) } ?: "—"),
+        R.string.conn_diag_vpn to stateLabelText(state),
+        R.string.conn_diag_tun to tunnel,
+        R.string.conn_diag_engine to engineText,
+        R.string.conn_diag_network to net,
+        R.string.conn_diag_dns to dns,
+        R.string.conn_diag_ipv6 to ipv6,
+        R.string.conn_diag_duration to connected,
+        R.string.conn_diag_reconnects to SessionStats.reconnects(events.map { it.state }).toString(),
+        R.string.conn_diag_sockets to sockets,
+        R.string.conn_diag_error to (error?.let { Redactor.maskHosts(Redactor.redact(it)) } ?: "—"),
     )
 }
 
@@ -127,16 +127,16 @@ private fun stateLabelText(state: ConnectionState): String = stringResource(stat
 @Composable
 private fun protection(value: Boolean?): String = stringResource(
     when (value) {
-        true -> R.string.diag_configured
-        false -> R.string.diag_not_configured
-        null -> R.string.diag_unknown
+        true -> R.string.conn_diag_configured
+        false -> R.string.conn_diag_not_configured
+        null -> R.string.conn_diag_unknown
     },
 )
 
 @Composable
-internal fun DiagnosticsCard(rows: List<Pair<Int, String>>) {
+internal fun ConnectionDiagnosticsCard(rows: List<Pair<Int, String>>) {
     NexusCard(Modifier.fillMaxWidth()) {
-        CardHeader(NexusIcons.Pulse, stringResource(R.string.diag_title))
+        CardHeader(NexusIcons.Pulse, stringResource(R.string.conn_diag_title))
         Spacer(Modifier.height(10.dp))
         rows.forEach { (label, value) ->
             // Read as one item by screen readers; both sides wrap at large font sizes.

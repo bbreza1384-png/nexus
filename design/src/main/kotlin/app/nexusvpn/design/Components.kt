@@ -8,7 +8,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.animation.core.animateDpAsState
@@ -120,7 +122,7 @@ fun NexusButton(
     } else {
         SolidColor(p.glassStrong)
     }
-    var m = modifier.height(56.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+    var m = modifier.heightIn(min = 56.dp).graphicsLayer { scaleX = scale; scaleY = scale }
     if (enabled) m = m.glow(Color(0xFF3A2BFF), 29.dp, 10.dp, 0.6f)
     Row(
         m
@@ -128,13 +130,13 @@ fun NexusButton(
             .background(fill, shape)
             .border(1.dp, Color(0xFF8FA0FF).copy(alpha = if (enabled) 0.55f else 0.15f), shape)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val content = if (enabled) Color.White else p.textTertiary
         if (icon != null) NexusIcon(icon, tint = content, iconSize = 22.dp, strokeWidth = 2f)
-        Text(text, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -155,18 +157,18 @@ fun NexusGhostButton(
     val content = if (enabled) p.textPrimary else p.textTertiary
     Row(
         modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(p.glassStrong.copy(alpha = 0.6f), shape)
             .border(BorderStroke(1.dp, if (enabled) p.border else p.track), shape)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) NexusIcon(icon, tint = if (enabled) p.accentSoft else p.textTertiary, iconSize = 20.dp, strokeWidth = 2f)
-        Text(text, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -218,7 +220,7 @@ fun SegmentedTabs(
         labels.forEachIndexed { i, label ->
             val on = i == selected
             val shape = RoundedCornerShape(20.dp)
-            var m = Modifier.weight(1f).height(44.dp)
+            var m = Modifier.weight(1f).heightIn(min = 48.dp)
             if (on) m = m.glow(Color(0xFF5A2BFF), 20.dp, 6.dp, 0.6f)
             m = m.clip(shape)
             if (on) {
@@ -226,7 +228,7 @@ fun SegmentedTabs(
                     .border(1.dp, Color(0xFFA98BFF).copy(alpha = 0.7f), shape)
             }
             Row(
-                m.clickable(role = Role.Tab) { onSelect(i) },
+                m.selectable(selected = on, role = Role.Tab) { onSelect(i) },
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -263,7 +265,7 @@ fun NexusIconButton(
 ) {
     Box(
         modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { if (description != null) contentDescription = description },

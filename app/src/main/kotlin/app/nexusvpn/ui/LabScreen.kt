@@ -78,11 +78,11 @@ fun LabScreen(onBack: () -> Unit) {
         }
     }
 
-    val diagnostics = diagnosticRows()
+    val diagnostics = connectionDiagnosticRows()
     val labels = diagnostics.map { stringResource(it.first) to it.second }
 
     Page(stringResource(R.string.lab_title), onBack) {
-        item { DiagnosticsCard(diagnostics) }
+        item { ConnectionDiagnosticsCard(diagnostics) }
         item {
             NexusCard(Modifier.fillMaxWidth()) {
                 CardHeader(NexusIcons.Bolt, stringResource(R.string.lab_speed))

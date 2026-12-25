@@ -484,9 +484,13 @@ fun AddServersScreen(onCompare: () -> Unit, onBack: () -> Unit) {
         } else {
             importing = true
             scope.launch {
-                report = withContext(Dispatchers.IO) { repo.importText(text) }
+                val result = withContext(Dispatchers.IO) { runCatching { repo.importText(text) } }
                 importing = false
-                input = ""
+                // The text stays in the field when saving failed, so it can be tried again.
+                if (result.isSuccess) input = ""
+                report = result.getOrElse {
+                    ProfileRepository.ImportReport(0, 0, listOf(context.getString(R.string.import_save_error)))
+                }
                 reload()
             }
         }

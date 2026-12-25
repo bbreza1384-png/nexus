@@ -26,9 +26,20 @@ object ImportReader {
         val parser = parsers[detected.format]
             ?: return listOf(ImportItem.Failed("Import", FormatDetector.problem(detected.format) ?: "This format is not supported"))
         return try {
-            parser.read(detected.text)
+            parser.read(detected.text).map(::checked)
         } catch (e: RuntimeException) {
             listOf(ImportItem.Failed("Import", "This file could not be read. It may be damaged or incomplete"))
+        }
+    }
+
+    /** A server without an address or a usable port could be saved but never connected. */
+    private fun checked(item: ImportItem): ImportItem {
+        if (item !is ImportItem.Ok) return item
+        val link = item.link
+        return when {
+            link.server.isBlank() -> ImportItem.Failed(link.protocol, "The server address is missing")
+            link.port !in 1..65535 -> ImportItem.Failed(link.protocol, "The server port is not valid")
+            else -> item
         }
     }
 
@@ -41,12 +52,12 @@ object ImportReader {
 
     private fun fullConfig(json: String): ImportItem {
         val root = JsonReader.parse(json) as Map<*, *>
-        val hasTun = (root["inbounds"] as? List<*>).orEmpty().any { (it as? Map<*, *>)?.get("type") == "tun" }
-        val warnings = if (hasTun) {
-            emptyList()
-        } else {
-            listOf("This configuration has no tun inbound, so device traffic will not go through the VPN")
+        fun empty(key: String) = (root[key] as? List<*>).isNullOrEmpty()
+        if (empty("outbounds") && empty("endpoints")) {
+            return ImportItem.Failed("sing-box JSON", "This configuration is incomplete: it has no outbounds")
         }
+        // The same check runs before connecting; saying it now avoids a surprise later.
+        val warnings = listOfNotNull(ConfigValidator.problem(json))
         return ImportItem.FullConfig(json, Fingerprint.sha256(json), warnings)
     }
 }

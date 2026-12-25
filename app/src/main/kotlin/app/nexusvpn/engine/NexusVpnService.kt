@@ -245,7 +245,8 @@ class NexusVpnService : VpnService() {
                     kind == FailureKind.CRASH_LOOP -> getString(R.string.err_crash_loop)
                     cause is EngineError -> engineErrorText(cause)
                     failure == SessionFailure.RECOVERY_FAILED -> getString(R.string.err_reconnect_failed)
-                    else -> detail ?: getString(R.string.err_reconnect_failed)
+                    detail != null -> listOfNotNull(hintFor(kind), detail).joinToString("\n")
+                    else -> getString(R.string.err_reconnect_failed)
                 },
             )
         }
@@ -379,6 +380,18 @@ class NexusVpnService : VpnService() {
         // Already says what is wrong with the configuration.
         is EngineError.InvalidConfiguration -> Redactor.redact(error.message.orEmpty())
     }
+
+    /** A plain explanation in front of the engine's own message. The classification is a best effort. */
+    private fun hintFor(kind: FailureKind): String? = when (kind) {
+        FailureKind.DNS -> R.string.hint_dns
+        FailureKind.TLS -> R.string.hint_tls
+        FailureKind.AUTHENTICATION -> R.string.hint_auth
+        FailureKind.NETWORK, FailureKind.NO_CONNECTIVITY -> R.string.hint_network
+        FailureKind.PERMISSION -> R.string.hint_permission
+        FailureKind.ENGINE_TIMEOUT, FailureKind.ENGINE_BUSY -> R.string.hint_engine
+        FailureKind.CONFIG -> R.string.hint_config
+        FailureKind.CANCELLED, FailureKind.CRASH_LOOP, FailureKind.ENGINE -> null
+    }?.let { getString(it) }
 
     // ---- health monitoring -----------------------------------------------------------------
 

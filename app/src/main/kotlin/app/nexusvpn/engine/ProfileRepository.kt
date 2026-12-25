@@ -141,6 +141,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     }
 
     /** [group] tags every server of this import, so a subscription can later remove exactly its own servers. */
+    @Synchronized
     fun importText(text: String, group: String? = null): ImportReport {
         val items = ImportReader.read(text)
         var added = 0
@@ -197,6 +198,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
      * Removes the servers of [group] that are no longer in the subscription [body], which is what was just imported.
      * A removed server hands its selection and favorite mark to the new server with the same name.
      */
+    @Synchronized
     fun removeMissing(group: String, body: String) {
         val keep = ImportReader.read(body).mapNotNull {
             when (it) {
@@ -226,6 +228,7 @@ class ProfileRepository(private val db: NexusDatabase, context: Context) {
     }
 
     /** Removes every server that belongs to [group] and returns how many were removed. */
+    @Synchronized
     fun deleteGroup(group: String): Int {
         // Deleting a whole subscription also forgets which of its servers were hidden.
         if (hiddenFile.exists()) {
