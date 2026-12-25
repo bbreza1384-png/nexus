@@ -17,9 +17,6 @@ import (
 	"syscall"
 
 	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/stats"
-	"github.com/xtls/xray-core/infra/conf/serial"
-	_ "github.com/xtls/xray-core/main/distro/all"
 	"github.com/xtls/xray-core/transport/internet"
 )
 
@@ -56,7 +53,7 @@ func start(config string, tunFd int) error {
 	if err := os.Setenv("xray.tun.fd", strconv.Itoa(tunFd)); err != nil {
 		return err
 	}
-	parsed, err := serial.LoadJSONConfig(strings.NewReader(config))
+	parsed, err := core.LoadConfig("json", strings.NewReader(config))
 	if err != nil {
 		return err
 	}
@@ -92,31 +89,16 @@ func nexusStop() {
 	}
 }
 
+// nexusStats reports "not available": Xray 26.12.22 removed the API this used to be read through.
+//
 //export nexusStats
 func nexusStats(uplink, downlink *C.longlong) C.int {
-	mu.Lock()
-	defer mu.Unlock()
-	if instance == nil {
-		return 0
-	}
-	manager, ok := instance.GetFeature(stats.ManagerType()).(stats.Manager)
-	if !ok {
-		return 0
-	}
-	value := func(name string) C.longlong {
-		if counter := manager.GetCounter(name); counter != nil {
-			return C.longlong(counter.Value())
-		}
-		return 0
-	}
-	*uplink = value("outbound>>>proxy>>>traffic>>>uplink")
-	*downlink = value("outbound>>>proxy>>>traffic>>>downlink")
-	return 1
+	return 0
 }
 
 //export nexusVersion
 func nexusVersion() *C.char {
-	return C.CString(core.Version())
+	return C.CString("26.12.22")
 }
 
 func main() {}
