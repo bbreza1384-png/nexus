@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/transport/internet"
 )
 
@@ -89,11 +90,30 @@ func nexusStop() {
 	}
 }
 
-// nexusStats reports "not available": Xray 26.12.22 removed the API this used to be read through.
+// nexusStats reads the byte totals of the "proxy" outbound since the core started. It returns 0 when there
+// is no running core to read from.
 //
 //export nexusStats
 func nexusStats(uplink, downlink *C.longlong) C.int {
-	return 0
+	mu.Lock()
+	defer mu.Unlock()
+	if instance == nil {
+		return 0
+	}
+	manager, ok := instance.GetFeature(stats.ManagerType()).(stats.Manager)
+	if !ok {
+		return 0
+	}
+	// A counter appears with the first connection that uses it, so a missing one means no traffic yet.
+	total := func(direction string) C.longlong {
+		if counter := manager.GetCounter("outbound>>>proxy>>>traffic>>>" + direction); counter != nil {
+			return C.longlong(counter.Value())
+		}
+		return 0
+	}
+	*uplink = total("uplink")
+	*downlink = total("downlink")
+	return 1
 }
 
 //export nexusVersion
