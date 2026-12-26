@@ -96,18 +96,7 @@ internal fun HeroScene(phase: OrbPhase, ringRadius: Dp, modifier: Modifier = Mod
         tween(700),
         label = "heroPower",
     )
-    // Seconds of animation. Only the draw step reads it, so frames do not recompose the screen.
-    val time = remember { mutableStateOf(0f) }
-    val animate = phase == OrbPhase.ONLINE || phase == OrbPhase.WORKING
-    LaunchedEffect(animate) {
-        if (!animate) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (true) {
-            val now = withFrameNanos { it }
-            time.value += (now - last) / 1_000_000_000f * speed
-            last = now
-        }
-    }
+    val time = rememberSeconds(speed)
 
     Spacer(
         modifier.drawWithCache {
