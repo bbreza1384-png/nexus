@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -38,10 +39,13 @@ import app.nexusvpn.R
 import app.nexusvpn.design.OrbPhase
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val W = 841f
-private const val H = 500f
+private const val H = 651f
+// How far the status line below is allowed to sit on top of the artwork.
+private const val OVERLAP = 168f
 private const val TOP = 215f
 
 // City lights of the artwork, in the pixels of the original design.
@@ -59,7 +63,16 @@ internal fun MockHero(phase: OrbPhase, enabled: Boolean, description: String, on
         label = "saturation",
     )
     val time = rememberSeconds(if (phase == OrbPhase.WORKING) 2.6f else if (phase == OrbPhase.ONLINE) 1f else 0.4f)
-    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(W / H)) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val art = measurable.measure(constraints)
+                val overlap = (art.width * OVERLAP / W).roundToInt()
+                layout(art.width, art.height - overlap) { art.place(0, 0) }
+            }
+            .aspectRatio(W / H),
+    ) {
         Image(
             painterResource(R.drawable.mock_hero),
             contentDescription = null,
