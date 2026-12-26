@@ -51,15 +51,15 @@ internal fun OrbitRings(speed: Float, strength: Float, modifier: Modifier) {
         val t = time.value
         val r = size.minDimension / 2f
         val brush = Brush.linearGradient(listOf(Violet, Electric, Cyan))
-        for (i in 0 until 4) {
-            val w = r * (1.05f + i * 0.09f)
-            val h = r * (0.30f + i * 0.07f)
+        for (i in 0 until 5) {
+            val w = r * (1.02f + i * 0.105f)
+            val h = r * (0.27f + i * 0.065f)
             val dir = if (i % 2 == 0) 1f else -1f
-            rotate(-18f + i * 11f + sin(t * 0.3f + i) * 6f) {
+            rotate(-24f + i * 12f + sin(t * (0.24f + i * 0.025f) + i) * (5f + i)) {
                 val top = Offset(center.x - w, center.y - h)
                 val oval = Size(w * 2, h * 2)
                 drawOval(brush, top, oval, alpha = 0.22f * strength, style = Stroke(1.dp.toPx()))
-                val start = (t * (40f + i * 17f) * dir + i * 90f) % 360f
+                val start = (t * (34f + i * 21f) * dir + i * 73f) % 360f
                 drawArc(brush, start, 85f, false, top, oval, 0.18f * strength, Stroke(8.dp.toPx(), cap = StrokeCap.Round))
                 drawArc(brush, start, 85f, false, top, oval, 0.9f * strength, Stroke(2.dp.toPx(), cap = StrokeCap.Round))
                 val a = (start + if (dir > 0) 85f else 0f) * TAU / 360f
@@ -102,17 +102,17 @@ internal fun SkyFx(modifier: Modifier) {
 @Composable
 internal fun WaveStat(icon: String, color: Color, label: String, value: String, history: List<Float>, modifier: Modifier) {
     val p = Nexus.palette
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     val time = rememberSeconds()
     Column(
         modifier.clip(shape).background(Brush.verticalGradient(listOf(p.glass, color.copy(alpha = 0.16f))))
-            .border(1.dp, color.copy(alpha = 0.7f), shape).padding(top = 10.dp),
+            .border(1.dp, color.copy(alpha = 0.48f), shape).padding(top = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         NexusIcon(icon, tint = color, iconSize = 26.dp, strokeWidth = 2.6f)
         Text(value, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr), maxLines = 1)
         Text(label, style = MaterialTheme.typography.labelSmall, color = p.textSecondary, maxLines = 1)
-        Spacer(Modifier.fillMaxWidth().height(30.dp).drawWithCache {
+        Spacer(Modifier.fillMaxWidth().height(34.dp).drawWithCache {
             val path = Path()
             onDrawBehind {
                 val peak = history.maxOrNull()?.takeIf { it > 0f } ?: 1f
@@ -145,9 +145,9 @@ internal fun Modifier.neonBorder(on: Boolean): Modifier {
             listOf(Violet, Cyan, Color.White, Violet),
             Offset(x - size.width, 0f), Offset(x, size.height), TileMode.Repeated,
         )
-        val round = CornerRadius(18.dp.toPx())
-        drawRoundRect(brush, cornerRadius = round, alpha = 0.22f, style = Stroke(7.dp.toPx()))
-        drawRoundRect(brush, cornerRadius = round, style = Stroke(2.dp.toPx()))
+        val round = CornerRadius(24.dp.toPx())
+        drawRoundRect(brush, cornerRadius = round, alpha = 0.16f, style = Stroke(10.dp.toPx()))
+        drawRoundRect(brush, cornerRadius = round, alpha = 0.9f, style = Stroke(1.5.dp.toPx()))
     }
 }
 
@@ -162,11 +162,12 @@ internal fun Horizon(modifier: Modifier) {
         val brush = Brush.horizontalGradient(listOf(Violet, Electric, Cyan))
         val glow = 0.8f + 0.2f * sin(t * 1.4f)
         drawCircle(Color(0xFF070A2E), radius, c)
-        for (i in 3 downTo 0) drawCircle(brush, radius, c, alpha = if (i == 0) 1f else 0.12f * glow, style = Stroke((2 + i * 8).dp.toPx()))
-        for (i in 0 until 28) {
-            val x = (i * 0.137f + t * 0.01f * (1 + i % 3)) % 1f
-            val y = (i * 0.311f) % 1f
-            drawCircle(if (i % 2 == 0) Cyan else Violet, (1 + i % 2).dp.toPx(), Offset(x * size.width, y * size.height), alpha = 0.3f + 0.3f * sin(t * 2f + i))
+        for (i in 4 downTo 0) drawCircle(brush, radius, c, alpha = if (i == 0) 0.92f else 0.075f * glow, style = Stroke((1.5f + i * 6f).dp.toPx()))
+        for (i in 0 until 42) {
+            val x = (i * 0.137f + t * 0.009f * (1 + i % 4)) % 1f
+            val y = (i * 0.311f + sin(t * 0.22f + i) * 0.018f) % 1f
+            val pulse = 0.22f + 0.34f * abs(sin(t * (1.2f + i % 3) + i))
+            drawCircle(if (i % 3 == 0) Color.White else if (i % 2 == 0) Cyan else Violet, (0.8f + i % 3 * 0.55f).dp.toPx(), Offset(x * size.width, y * size.height), alpha = pulse)
         }
     }
 }

@@ -8,4 +8,6 @@
 - ورود لینک، JSON سینگ‌باکس، Clash، Surge، Quantumult X، WireGuard، QR و اشتراک
 - Fail-Closed، اتصال مجدد، failover و split tunnel
 
+راهنمای اعمال ZIP و ساخت APK در GitHub: [GITHUB_BUILD_FA.md](GITHUB_BUILD_FA.md)
+
 مستندات: [معماری](ARCHITECTURE.md) · [بیلد](BUILD.md) · [امنیت](SECURITY.md) · [تست](TESTING.md) · [انتشار](RELEASE.md) · [تغییرات](CHANGELOG.md) · [حریم خصوصی](PRIVACY.md)

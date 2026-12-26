@@ -136,4 +136,5 @@
     <string name="import_qr_error">در این تصویر کد QR پیدا نشد</string>
     <string name="xray_included_yes">Xray داخل برنامه: بله</string>
     <string name="xray_included_no">Xray داخل برنامه: خیر</string>
+    <plurals name="server_count"><item quantity="one">%d سرور</item><item quantity="other">%d سرور</item></plurals>
 </resources>
