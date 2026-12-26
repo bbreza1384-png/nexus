@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_menu">Menu</string>
+    <string name="ok">OK</string>
+    <string name="check_all">Real test of all servers</string>
+    <string name="check_cancel">Testing %1$d of %2$d (tap to stop)</string>
+    <string name="check_failed">No traffic passed</string>
+    <string name="check_ok">Real delay: %1$d ms</string>
+    <string name="group_title">Server group</string>
+    <string name="group_hint">Group name (empty removes)</string>
+    <string name="group_all">All</string>
+    <string name="doctor_title">Server diagnosis</string>
+    <string name="doctor_json">This profile type cannot be diagnosed.</string>
+    <string name="doctor_dns">The server name could not be resolved. The domain may be filtered or wrong.</string>
+    <string name="doctor_port">The port does not answer. The server may be off, or the port blocked on your network.</string>
+    <string name="doctor_no_tls">The server answers WITHOUT TLS, but the link asks for TLS. Turn TLS off in the panel or link.</string>
+    <string name="doctor_tls">The TLS handshake failed. Check SNI, certificate and port; the network may also block this SNI.</string>
+    <string name="doctor_ws">The server refused the WebSocket request. Check path and host.</string>
+    <string name="doctor_ok">The server is reachable with these settings. If it still does not connect, the user ID may be wrong or expired.</string>
+</resources>

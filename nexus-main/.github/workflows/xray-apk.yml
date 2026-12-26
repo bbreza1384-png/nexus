@@ -1,0 +1,218 @@
+name: Build APK with Xray
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build the signed release (needs the signing secrets and the libbox pin)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: nexus-apk
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load the pinned Xray version
+        run: |
+          cat native/xray/version.env >> "$GITHUB_ENV"
+          . native/xray/version.env
+          grep -q "\"${XRAY_TAG#v}\"" native/xray/nexus.go || { echo "::error::nexus.go and version.env disagree"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: XTLS/Xray-core
+          ref: ${{ env.XRAY_TAG }}
+          path: xray-src
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: xray-src/go.mod
+          cache-dependency-path: xray-src/go.sum
+      - name: 1. Go module validation
+        id: modules
+        working-directory: xray-src
+        run: |
+          test "$(git rev-parse HEAD)" = "$XRAY_COMMIT" || { echo "::error::unexpected Xray commit"; exit 1; }
+          go mod download
+          go mod verify
+          for p in core infra/conf/serial main/distro/all transport/internet app/stats features/stats; do
+            if go list "./$p" > /dev/null 2>&1; then echo "present $p"; else echo "absent  $p"; fi
+          done
+          echo "::group::Stats API of this version (needed to restore traffic counters)"
+          go doc ./core Instance || true
+          go doc -all ./app/stats | head -150 || true
+          echo "::endgroup::"
+      - name: 2-3. Compile and build the Xray host binary
+        id: host
+        working-directory: xray-src
+        run: CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/xray" ./main
+      - name: 4. Android arm64 native build
+        id: native
+        run: |
+          TOOLS="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          OUT="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$OUT" xray-src/nexusjni
+          cp native/xray/nexus.go native/xray/jni.c xray-src/nexusjni/
+          cd xray-src
+          CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$TOOLS/aarch64-linux-android24-clang" \
+            go build -mod=readonly -buildmode=c-shared -trimpath \
+            -ldflags="-s -w -buildid= -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" \
+            -o "$OUT/libnexusxray.so" ./nexusjni
+          rm -f "$OUT/libnexusxray.h"
+          git diff --exit-code -- go.mod go.sum
+      - name: 5. JNI integration check
+        id: jni
+        run: |
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only \
+            app/src/main/jniLibs/arm64-v8a/libnexusxray.so > symbols.txt
+          for s in nexusStart nexusStop nexusStats nexusVersion JNI_OnLoad \
+                   Java_app_nexusvpn_engine_XrayNative_{start,stop,stats,version}; do
+            grep -q -E " $s\$" symbols.txt || { echo "::error::missing symbol $s"; exit 1; }
+          done
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Fetch libbox AAR
+        run: |
+          mkdir -p app/libs
+          gh release download libbox-v1.14.7 --repo "$GITHUB_REPOSITORY" -p libbox.aar -D app/libs
+          echo "libbox.aar SHA-256: \`$(sha256sum app/libs/libbox.aar | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: 6. Gradle unit tests
+        id: tests
+        env:
+          NEXUS_XRAY_FIXTURES: ${{ runner.temp }}/fixtures
+        run: |
+          gradle --no-daemon --rerun-tasks :core:test :app:testDebugUnitTest :data:testDebugUnitTest \
+            :data:verifySqlDelightMigration 2>&1 | tee build.log
+      - name: 6b. Every generated config passes the real core
+        id: configs
+        run: |
+          cd "$RUNNER_TEMP"
+          count=0; failed=0
+          for f in fixtures/*.json; do
+            count=$((count+1))
+            if ! sudo ./xray run -test -config "$f" > out.log 2>&1; then
+              echo "::error::Xray rejected $f"; tail -n 5 out.log; failed=$((failed+1))
+            fi
+          done
+          echo "checked $count, rejected $failed"
+          test "$count" -gt 0 && test "$failed" -eq 0
+          echo '{"outbounds":[{"protocol":"trojan","settings":{"address":"example.com","port":443,"password":"x"}}]}' > bad.json
+          if ./xray run -test -config bad.json > /dev/null 2>&1; then
+            echo "::error::an invalid config was accepted"; exit 1
+          fi
+      - name: 6c. Android lint (report only)
+        id: lint
+        run: gradle --no-daemon :app:lintDebug 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-*
+          if-no-files-found: ignore
+      - name: 7. APK
+        id: apk
+        env:
+          WANT_RELEASE: ${{ inputs.release }}
+          KEY_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
+          NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          NEXUS_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+          NEXUS_KEY_PASSWORD: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          # Both build types are signed with the key from the secrets, so updates install over the old app.
+          KEY_NOTE=""
+          if [ -n "$KEY_B64" ]; then
+            printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export NEXUS_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          elif [ "$WANT_RELEASE" = "true" ]; then
+            # A release is never silently replaced by a debug build.
+            echo "::error::signing secrets are missing"; exit 1
+          else
+            echo "::warning::signing secrets are missing: this APK uses a temporary key and cannot update an installed one"
+            KEY_NOTE=", temporary key"
+          fi
+          if [ "$WANT_RELEASE" = "true" ]; then
+            gradle --no-daemon :app:assembleRelease 2>&1 | tee build.log
+            echo "APK=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+            echo "KIND=signed release" >> "$GITHUB_ENV"
+            echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+          else
+            gradle --no-daemon :app:assembleDebug 2>&1 | tee build.log
+            echo "APK=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+            echo "KIND=debug$KEY_NOTE, not for release" >> "$GITHUB_ENV"
+            echo "TAG=latest-apk" >> "$GITHUB_ENV"
+          fi
+          rm -f "$RUNNER_TEMP/release.keystore"
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
+        with:
+          name: r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+      - name: 8. libnexusxray.so inside the APK
+        id: lib
+        run: |
+          TOOLS="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          rm -rf apk && unzip -q "$APK" 'lib/*' -d apk
+          test -f apk/lib/arm64-v8a/libnexusxray.so || { echo "::error::libnexusxray.so is not in the APK"; exit 1; }
+          "$TOOLS/llvm-readelf" -h apk/lib/arm64-v8a/libnexusxray.so > header.txt
+          grep -q AArch64 header.txt || { echo "::error::wrong architecture"; exit 1; }
+          "$TOOLS/llvm-nm" -D --defined-only apk/lib/arm64-v8a/libnexusxray.so > packed.txt
+          grep -q Java_app_nexusvpn_engine_XrayNative_start packed.txt
+      - name: 9. Final APK structure
+        id: structure
+        run: |
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
+          grep "SHA-256 digest" certs.txt >> "$GITHUB_STEP_SUMMARY"
+          unzip -Z1 "$GITHUB_WORKSPACE/app/libs/libbox.aar" 'jni/arm64-v8a/*.so' > boxlibs.txt
+          while read -r so; do
+            test -f "apk/lib/arm64-v8a/$(basename "$so")" || { echo "::error::sing-box library missing: $so"; exit 1; }
+          done < boxlibs.txt
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > manifest.txt
+          grep -q '":xray"' manifest.txt || { echo "::error::the :xray process is not declared"; exit 1; }
+          ls -l "$APK" apk/lib/*/*
+      - name: Publish APK to Releases
+        id: publish
+        run: |
+          cp "$APK" nexus-latest.apk
+          sha256sum nexus-latest.apk | tee nexus-latest.apk.sha256
+          # Only the rolling debug release is replaced. A published version is never overwritten.
+          if [ "$TAG" = "latest-apk" ]; then
+            gh release delete latest-apk -y --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          fi
+          gh release create "$TAG" nexus-latest.apk nexus-latest.apk.sha256 --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --title "NEXUS $VERSION ($KIND)" --notes-file RELEASE_NOTES.md
+      - name: Error summary
+        if: failure()
+        run: |
+          test -f build.log || exit 0
+          grep -n -E "^e: |error:|FAILED" build.log | head -30 | cut -c1-300 || true
+          grep -n -A8 "What went wrong" build.log | head -30 | cut -c1-300 || true
+      - name: Report
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          {
+            echo "Xray $XRAY_TAG ($XRAY_COMMIT) — APK: ${KIND:-not built}"
+            echo; echo "| Check | Result |"; echo "|---|---|"
+            for id in modules host native jni tests configs lint apk lib structure publish; do
+              r=$(echo "$STEPS" | jq -r --arg id "$id" '.[$id].outcome // "skipped"')
+              case "$r" in success) r=PASS ;; failure) r=FAIL ;; *) r="NOT RUN" ;; esac
+              echo "| $id | $r |"
+            done
+            echo "| Android device test | NOT RUN |"
+          } >> "$GITHUB_STEP_SUMMARY"

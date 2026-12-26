@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="import_save_error">Could not save the servers. Check free storage and try again.</string>
+    <string name="hint_dns">The server name could not be resolved.</string>
+    <string name="hint_tls">The secure connection to the server failed. Check SNI, certificate and device time.</string>
+    <string name="hint_auth">The server rejected the credentials.</string>
+    <string name="hint_network">The server could not be reached. Check your internet or try another server.</string>
+    <string name="hint_permission">VPN permission is missing or another VPN took over.</string>
+    <string name="hint_engine">The engine did not respond in time. Try connecting again.</string>
+    <string name="hint_config">This server configuration has a problem.</string>
+</resources>
