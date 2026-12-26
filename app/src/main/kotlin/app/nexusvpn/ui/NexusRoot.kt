@@ -243,6 +243,7 @@ private fun NexusNavBar(current: Dest, onSelect: (Dest) -> Unit) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .runningLight(24.dp, 0.75f)
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(p.navFillTop, p.navFillBottom)), shape)
                 .border(1.5.dp, edge, shape)

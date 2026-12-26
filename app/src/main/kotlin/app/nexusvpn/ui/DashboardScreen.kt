@@ -309,7 +309,6 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     Box(Modifier.fillMaxSize().then(sky)) {
         if (p.isDark) {
             HomeAtmosphere(Modifier.fillMaxSize())
-            SkyFx(Modifier.fillMaxSize())
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
@@ -321,12 +320,15 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
           Column(verticalArrangement = Arrangement.spacedBy(13.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             HomeHeader(onMenu = openMenu)
 
-            HomeHero(
-                phase = phase,
-                stopping = busy,
-                enabled = !busy && (running || autoBusy || selected != null),
-                description = stringResource(if (running || autoBusy) R.string.disconnect else R.string.connect),
-                onClick = {
+            val Hero: @Composable (OrbPhase, Boolean, Boolean, String, () -> Unit) -> Unit = { ph, stop, on, text, click ->
+                if (p.isDark) MockHero(ph, on, text, click) else HomeHero(ph, stop, on, text, click)
+            }
+            Hero(
+                phase,
+                busy,
+                !busy && (running || autoBusy || selected != null),
+                stringResource(if (running || autoBusy) R.string.disconnect else R.string.connect),
+                {
                     if (autoBusy) {
                         auto.cancel()
                         if (running) bridge.stop(context)
@@ -338,7 +340,11 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                 },
             )
 
-            StatusPill(label, stateColor)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("‹‹‹", color = Color(0xFFC53CFF), fontSize = 24.sp)
+                StatusPill(label, stateColor, Modifier.runningLight(50.dp, 0.3f, stateColor))
+                Text("›››", color = Color(0xFF19CFFF), fontSize = 24.sp)
+            }
             val ap = autoPhase
             val hint = when {
                 ap is AutoConnector.Phase.Testing -> stringResource(R.string.dash_auto_testing)
@@ -395,7 +401,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
 
             val automatic = autoOn && !running && !autoBusy
             val left = summary.remaining
-            NexusCard(side, highlighted = true, corner = 26.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), onClick = { onOpen(if (serverCount == 0) "servers/add" else "servers") }) {
+            NexusCard(side.runningLight(26.dp, 0.55f), highlighted = true, corner = 26.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), onClick = { onOpen(if (serverCount == 0) "servers/add" else "servers") }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     NexusIcon(if (automatic) NexusIcons.Bolt else NexusIcons.Server, tint = Color(0xFFC53CFF), iconSize = 28.dp, strokeWidth = 2f)
                     Column(Modifier.weight(1f)) {
@@ -436,7 +442,13 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                     },
                 )
             }
-            item { Horizon(Modifier.fillMaxWidth().height(124.dp).padding(top = 8.dp)) }
+            item {
+                if (p.isDark) {
+                    Image(painterResource(R.drawable.mock_globe), contentDescription = null, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                } else {
+                    Horizon(Modifier.fillMaxWidth().height(124.dp).padding(top = 8.dp))
+                }
+            }
         }
     }
 }
@@ -469,16 +481,17 @@ private fun HomeHeader(onMenu: () -> Unit) {
             )
         }
         Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            if (p.isDark) {
-                Image(
-                    painterResource(R.drawable.nexus_wordmark),
-                    contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier.height(27.dp),
-                )
-            } else {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-            }
+        if (p.isDark) {
+            Image(
+                painterResource(R.drawable.mock_logo),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.height(50.dp),
+            )
+            // Balances the menu button so that the logo sits in the middle.
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.size(44.dp))
+        } else Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
             Text("PRIVATE  •  FAST  •  SECURE", style = MaterialTheme.typography.labelSmall, color = p.textTertiary, letterSpacing = 1.15.sp)
         }
     }
@@ -514,7 +527,7 @@ private fun HomeHero(phase: OrbPhase, stopping: Boolean, enabled: Boolean, descr
 private fun ServerRow(name: String, country: String?, protocol: String, probe: ProbeResult?, checked: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val glow by animateFloatAsState(if (checked) 1f else 0f, tween(450), label = "selected")
     val place = country?.let { Locale("", it).displayCountry }
-    NexusCard(modifier.neonBorder(checked), highlighted = checked, corner = 23.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp), onClick = onClick) {
+    NexusCard(modifier.then(if (checked) Modifier.neonBorder(true) else Modifier.runningLight(23.dp, (name.length % 10) / 10f, Color(0xFFC53CFF))), highlighted = checked, corner = 23.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp), onClick = onClick) {
         Row(Modifier.fillMaxWidth().landmark(country), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FlagBadge(country, size = 34.dp + 6.dp * glow)
             Column(Modifier.weight(1f)) {
