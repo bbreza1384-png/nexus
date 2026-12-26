@@ -136,5 +136,4 @@
     <string name="import_qr_error">No QR code was found in this image</string>
     <string name="xray_included_yes">Xray included: yes</string>
     <string name="xray_included_no">Xray included: no</string>
-    <plurals name="server_count"><item quantity="one">%d server</item><item quantity="other">%d servers</item></plurals>
 </resources>

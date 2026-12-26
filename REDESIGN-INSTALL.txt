@@ -1,0 +1,18 @@
+NEXUS DASHBOARD REDESIGN — INSTALLATION
+
+This archive contains the complete repository contents at its root (not inside a nested folder).
+
+1) Upload this ZIP to the ROOT of your existing GitHub repository.
+2) Commit the uploaded ZIP file.
+3) Open Actions -> Apply zip and build -> Run workflow.
+4) Enter this exact filename: NEXUS-dashboard-redesign.zip
+5) Run the workflow. It unpacks the archive over the repository, commits the changed source, then starts Build APK with Xray.
+6) When the build succeeds, download the APK from the workflow Artifacts or the generated Release, according to the workflow summary.
+
+Main changes are in:
+- app/src/main/kotlin/app/nexusvpn/ui/DashboardScreen.kt
+- app/src/main/kotlin/app/nexusvpn/ui/HomeFx.kt
+
+VPN engine, profile parsing, connection state handling, server selection, traffic counters, and bottom navigation were not intentionally changed.
+
+Build verification: not run locally because this environment cannot download Gradle (network DNS unavailable). GitHub Actions must perform the authoritative compile/build check.

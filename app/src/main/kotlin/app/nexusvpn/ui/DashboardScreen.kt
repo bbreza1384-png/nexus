@@ -37,8 +37,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
 import app.nexusvpn.core.config.CountryGuess
 import app.nexusvpn.design.NexusGhostButton
@@ -81,7 +81,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -308,15 +307,18 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     val sky = if (p.isDark) Modifier.background(HOME_SKY) else Modifier
 
     Box(Modifier.fillMaxSize().then(sky)) {
-        if (p.isDark) SkyFx(Modifier.fillMaxSize())
+        if (p.isDark) {
+            HomeAtmosphere(Modifier.fillMaxSize())
+            SkyFx(Modifier.fillMaxSize())
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(top = 10.dp, bottom = LocalBottomBarPadding.current + 12.dp),
+            contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 10.dp, bottom = LocalBottomBarPadding.current + 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           item {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+          Column(verticalArrangement = Arrangement.spacedBy(13.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             HomeHeader(onMenu = openMenu)
 
             HomeHero(
@@ -382,7 +384,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
             val live = traffic.takeIf { state != ConnectionState.DISCONNECTED && state != ConnectionState.ERROR }
             val speed = rate.takeIf { online }
             fun total(label: String, bytes: Long?) = if (bytes == null) label else label + " · " + formatBytes(bytes)
-            Row(side, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(side, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WaveStat(NexusIcons.Download, Color(0xFFC53CFF), total(stringResource(R.string.home_download), live?.received),
                     speed?.let { formatBytes(it.received) + "/s" } ?: "—", downs, Modifier.weight(1f))
                 WaveStat(NexusIcons.Upload, Color(0xFF19CFFF), total(stringResource(R.string.home_upload), live?.sent),
@@ -391,27 +393,32 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
                     ping?.let { stringResource(R.string.home_ping_ms, it.toInt()) } ?: "—", pings, Modifier.weight(1f))
             }
 
+            val automatic = autoOn && !running && !autoBusy
+            val left = summary.remaining
+            NexusCard(side, highlighted = true, corner = 26.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), onClick = { onOpen(if (serverCount == 0) "servers/add" else "servers") }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NexusIcon(if (automatic) NexusIcons.Bolt else NexusIcons.Server, tint = Color(0xFFC53CFF), iconSize = 28.dp, strokeWidth = 2f)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(if (serverCount == 0) R.string.add_server else R.string.nav_servers), style = MaterialTheme.typography.titleMedium)
+                        val note = listOfNotNull(
+                            if (automatic) stringResource(R.string.dash_auto_title) else null,
+                            left?.let { stringResource(R.string.left_value, formatBytes(it)) },
+                        ).joinToString("  •  ")
+                        if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.labelSmall, color = p.textSecondary)
+                    }
+                    Text(stringResource(R.string.view_all), style = MaterialTheme.typography.labelLarge, color = p.textSecondary)
+                    Chevron(16.dp)
+                }
+            }
           }
           }
             item {
-              Row(
-                  modifier = side.padding(top = 4.dp, bottom = 0.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                      Text(stringResource(R.string.nav_servers), style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                      val serverMeta = listOfNotNull(
-                          if (serverCount == 0) stringResource(R.string.dash_no_server) else pluralStringResource(R.plurals.server_count, serverCount, serverCount),
-                          summary.remaining?.let { stringResource(R.string.left_value, formatBytes(it)) },
-                          if (autoOn && !running && !autoBusy) stringResource(R.string.dash_auto_title) else null,
-                      ).joinToString("  •  ")
-                      Text(serverMeta, style = MaterialTheme.typography.labelSmall, color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  }
-                  Text(stringResource(R.string.view_all), style = MaterialTheme.typography.labelMedium, color = p.accent)
-              }
-          }
-          items(shortlist) { (server, tested) ->
+                Row(side.padding(top = 5.dp, bottom = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.nav_servers), style = MaterialTheme.typography.titleMedium, color = p.textPrimary, modifier = Modifier.weight(1f))
+                    Text(serverCount.toString(), style = MaterialTheme.typography.labelLarge, color = p.textSecondary)
+                }
+            }
+            items(shortlist) { (server, tested) ->
                 val current = server.id == selected?.id
                 ServerRow(
                     name = cleanName(server.name),
@@ -443,23 +450,36 @@ private fun cleanName(name: String): String =
 @Composable
 private fun HomeHeader(onMenu: () -> Unit) {
     val p = Nexus.palette
-    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(54.dp)) {
-        NexusIconButton(
-            icon = NexusIcons.Menu,
-            onClick = onMenu,
-            modifier = Modifier.align(Alignment.CenterStart),
-            tint = Color(0xFF9B1CF5),
-            description = stringResource(R.string.cd_menu),
-        )
-        // The wordmark is silver, so light mode writes the name instead.
-        if (p.isDark) {
-            Image(
-                painterResource(R.drawable.nexus_wordmark),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier.height(32.dp).align(Alignment.Center),
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(58.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF5726C9), Color(0xFF172D86), Color(0xFF087FAD))))
+                .border(1.dp, Color(0xFF8A78FF).copy(alpha = 0.55f), RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            NexusIconButton(
+                icon = NexusIcons.Menu,
+                onClick = onMenu,
+                modifier = Modifier.size(42.dp),
+                tint = Color.White,
+                description = stringResource(R.string.cd_menu),
             )
-        } else {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.Center))
+        }
+        Spacer(Modifier.weight(1f))
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (p.isDark) {
+                Image(
+                    painterResource(R.drawable.nexus_wordmark),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier.height(27.dp),
+                )
+            } else {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+            }
+            Text("PRIVATE  •  FAST  •  SECURE", style = MaterialTheme.typography.labelSmall, color = p.textTertiary, letterSpacing = 1.15.sp)
         }
     }
 }
@@ -476,11 +496,8 @@ private fun HomeHero(phase: OrbPhase, stopping: Boolean, enabled: Boolean, descr
         tween(700),
         label = "rings",
     )
-    val heroBackdrop = if (Nexus.palette.isDark) {
-        Modifier.background(Brush.radialGradient(listOf(Color(0xFF29236F).copy(alpha = 0.32f), Color(0xFF10143D).copy(alpha = 0.10f), Color.Transparent)))
-    } else Modifier
-    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1.34f).then(heroBackdrop), contentAlignment = Alignment.Center) {
-        val orb = maxWidth * 0.50f
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1.28f), contentAlignment = Alignment.Center) {
+        val orb = maxWidth * 0.43f
         HeroScene(phase, orb * 0.38f, Modifier.fillMaxSize())
         val speed = when {
             stopping -> -1.6f
@@ -488,7 +505,7 @@ private fun HomeHero(phase: OrbPhase, stopping: Boolean, enabled: Boolean, descr
             phase == OrbPhase.ONLINE -> 1f
             else -> 0.25f
         }
-        OrbitRings(speed, strength, Modifier.size(orb * 1.45f))
+        OrbitRings(speed, strength, Modifier.size(orb * 1.72f))
         PowerOrb(phase = phase, enabled = enabled, orbSize = orb, onClick = onClick, description = description)
     }
 }
@@ -497,7 +514,7 @@ private fun HomeHero(phase: OrbPhase, stopping: Boolean, enabled: Boolean, descr
 private fun ServerRow(name: String, country: String?, protocol: String, probe: ProbeResult?, checked: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val glow by animateFloatAsState(if (checked) 1f else 0f, tween(450), label = "selected")
     val place = country?.let { Locale("", it).displayCountry }
-    NexusCard(modifier.neonBorder(checked), highlighted = checked, corner = 24.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp), onClick = onClick) {
+    NexusCard(modifier.neonBorder(checked), highlighted = checked, corner = 23.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp), onClick = onClick) {
         Row(Modifier.fillMaxWidth().landmark(country), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FlagBadge(country, size = 34.dp + 6.dp * glow)
             Column(Modifier.weight(1f)) {
