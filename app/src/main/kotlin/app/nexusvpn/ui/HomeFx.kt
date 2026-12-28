@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import app.nexusvpn.design.Nexus
 import app.nexusvpn.design.NexusIcon
 import kotlin.math.*
@@ -83,7 +82,6 @@ internal fun HomeAtmosphere(modifier: Modifier) {
             val t = time.value
             val w = size.width
             val h = size.height
-            drawRect(Color(0xFF03041A))
             drawCircle(
                 Brush.radialGradient(listOf(Violet.copy(alpha = 0.20f), Violet.copy(alpha = 0.045f), Color.Transparent)),
                 w * 0.62f, Offset(w * (0.18f + 0.025f * sin(t * 0.4f)), h * 0.19f),
@@ -140,7 +138,7 @@ internal fun WaveStat(icon: String, color: Color, label: String, value: String, 
     val shape = RoundedCornerShape(20.dp)
     val time = rememberSeconds()
     Column(
-        modifier.fillMaxWidth().runningLight(20.dp, icon.length % 7 / 7f + label.length % 5 / 11f, color).clip(shape)
+        modifier.fillMaxWidth().clip(shape)
             .background(Brush.linearGradient(listOf(color.copy(alpha = 0.20f), p.glassStrong, p.glass)))
             .border(1.dp, Brush.verticalGradient(listOf(color.copy(alpha = 0.78f), color.copy(alpha = 0.18f))), shape)
             .padding(horizontal = 10.dp, vertical = 12.dp),
@@ -207,28 +205,6 @@ internal fun Horizon(modifier: Modifier) {
             val x = (i * 0.137f + t * 0.01f * (1 + i % 3)) % 1f
             val y = (i * 0.311f) % 1f
             drawCircle(if (i % 2 == 0) Cyan else Violet, (1 + i % 2).dp.toPx(), Offset(x * size.width, y * size.height), alpha = 0.3f + 0.3f * sin(t * 2f + i))
-        }
-    }
-}
-
-/** A faint light that slowly runs along the edge of a bar or card. [start] keeps neighbours out of step. */
-@Composable
-internal fun Modifier.runningLight(corner: Dp, start: Float = 0f, color: Color = Cyan): Modifier {
-    val time = rememberSeconds()
-    return drawWithCache {
-        val edge = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(corner.toPx()))) }
-        val measure = PathMeasure().apply { setPath(edge, false) }
-        val length = measure.length
-        val segment = Path()
-        onDrawWithContent {
-            drawContent()
-            val from = ((time.value * 0.11f + start) % 1f) * length
-            val span = length * 0.16f
-            segment.reset()
-            measure.getSegment(from, minOf(from + span, length), segment, true)
-            if (from + span > length) measure.getSegment(0f, from + span - length, segment, true)
-            drawPath(segment, color, alpha = 0.18f, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
-            drawPath(segment, color, alpha = 0.75f, style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round))
         }
     }
 }

@@ -306,8 +306,73 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     // The artwork is drawn for a near-black sky; light mode keeps the normal app background.
     val sky = if (p.isDark) Modifier.background(HOME_SKY) else Modifier
 
+    // Dark mode is the designed screen itself, with the live values drawn on top of it.
+    if (p.isDark) {
+        val phaseNow = autoPhase
+        val e = error
+        val line = when {
+            phaseNow is AutoConnector.Phase.Testing -> stringResource(R.string.dash_auto_testing)
+            phaseNow is AutoConnector.Phase.Trying -> stringResource(R.string.dash_auto_trying, phaseNow.name, phaseNow.index, phaseNow.total)
+            state == ConnectionState.CONNECTED && degraded -> stringResource(R.string.dash_no_traffic)
+            state == ConnectionState.CONNECTED -> formatDuration(elapsed)
+            state == ConnectionState.ERROR && e != null -> stringResource(R.string.last_error, e)
+            state == ConnectionState.STOPPING -> stringResource(R.string.state_stopping)
+            phase == OrbPhase.WORKING -> stringResource(R.string.dash_hint_working)
+            selected == null -> stringResource(R.string.dash_no_server)
+            else -> stringResource(R.string.dash_hint_idle)
+        }
+        val speed = rate.takeIf { online }
+        FullHome(
+            phase = phase,
+            enabled = !busy && (running || autoBusy || selected != null),
+            buttonText = stringResource(if (running || autoBusy) R.string.disconnect else R.string.connect),
+            status = label,
+            statusColor = stateColor,
+            line = line,
+            values = listOf(
+                speed?.let { formatBytes(it.received) + "/s" } ?: "—",
+                speed?.let { formatBytes(it.sent) + "/s" } ?: "—",
+                ping?.let { stringResource(R.string.home_ping_ms, it.toInt()) } ?: "—",
+            ),
+            histories = listOf(downs, ups, pings),
+            servers = shortlist.take(3).map { (server, tested) ->
+                val current = server.id == selected?.id
+                val country = CountryGuess.of(server.name)
+                HomeServer(
+                    name = cleanName(server.name),
+                    country = country,
+                    detail = listOfNotNull(country?.let { Locale("", it).displayCountry }, server.protocol.uppercase()).joinToString("  •  "),
+                    ms = if (current) ping else tested?.medianMs,
+                    onClick = {
+                        settingsStore.save(settingsStore.load().copy(autoFastest = false))
+                        autoOn = false
+                        repo.select(server.id)
+                        picked++
+                        if (running && server.id != activeId) Toast.makeText(context, nextConnectHint, Toast.LENGTH_SHORT).show()
+                    },
+                )
+            },
+            onPower = {
+                if (autoBusy) {
+                    auto.cancel()
+                    if (running) bridge.stop(context)
+                } else if (running) {
+                    bridge.stop(context)
+                } else {
+                    onConnectClicked()
+                }
+            },
+            onStatus = { if (blocking && state == ConnectionState.ERROR) bridge.retry(context) },
+            onMenu = openMenu,
+            onServers = { onOpen(if (serverCount == 0) "servers/add" else "servers") },
+            onSettings = { onOpen("settings") },
+        )
+        return
+    }
+
     Box(Modifier.fillMaxSize().then(sky)) {
         if (p.isDark) {
+            Image(painterResource(R.drawable.mock_backdrop), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             HomeAtmosphere(Modifier.fillMaxSize())
         }
         LazyColumn(
@@ -342,7 +407,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("‹‹‹", color = Color(0xFFC53CFF), fontSize = 24.sp)
-                StatusPill(label, stateColor, Modifier.runningLight(50.dp, 0.3f, stateColor))
+                StatusPill(label, stateColor)
                 Text("›››", color = Color(0xFF19CFFF), fontSize = 24.sp)
             }
             val ap = autoPhase
@@ -401,7 +466,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
 
             val automatic = autoOn && !running && !autoBusy
             val left = summary.remaining
-            NexusCard(side.runningLight(26.dp, 0.55f), highlighted = true, corner = 26.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), onClick = { onOpen(if (serverCount == 0) "servers/add" else "servers") }) {
+            NexusCard(side, highlighted = true, corner = 26.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), onClick = { onOpen(if (serverCount == 0) "servers/add" else "servers") }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     NexusIcon(if (automatic) NexusIcons.Bolt else NexusIcons.Server, tint = Color(0xFFC53CFF), iconSize = 28.dp, strokeWidth = 2f)
                     Column(Modifier.weight(1f)) {
@@ -527,7 +592,7 @@ private fun HomeHero(phase: OrbPhase, stopping: Boolean, enabled: Boolean, descr
 private fun ServerRow(name: String, country: String?, protocol: String, probe: ProbeResult?, checked: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val glow by animateFloatAsState(if (checked) 1f else 0f, tween(450), label = "selected")
     val place = country?.let { Locale("", it).displayCountry }
-    NexusCard(modifier.then(if (checked) Modifier.neonBorder(true) else Modifier.runningLight(23.dp, (name.length % 10) / 10f, Color(0xFFC53CFF))), highlighted = checked, corner = 23.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp), onClick = onClick) {
+    NexusCard(modifier.neonBorder(checked), highlighted = checked, corner = 23.dp, padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp), onClick = onClick) {
         Row(Modifier.fillMaxWidth().landmark(country), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FlagBadge(country, size = 34.dp + 6.dp * glow)
             Column(Modifier.weight(1f)) {

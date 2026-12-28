@@ -80,41 +80,7 @@ internal fun MockHero(phase: OrbPhase, enabled: Boolean, description: String, on
             contentScale = ContentScale.FillBounds,
             colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation) }),
         )
-        Canvas(Modifier.fillMaxSize()) {
-            val t = time.value
-            val s = size.width / W
-            val center = Offset(421f * s, (570f - TOP) * s)
-            val accent = if (phase == OrbPhase.ERROR) Color(0xFFFF4D6D) else Color(0xFF7DEBFF)
-
-            CITIES.forEachIndexed { i, c ->
-                val wave = sin(t * (0.8f + i % 3 * 0.25f) + i * 1.9f)
-                if (wave > 0f) glow(Offset(c.x * s, (c.y - TOP) * s), 16f * s, accent, wave * wave * 0.8f)
-            }
-
-            val breathe = 0.5f + 0.5f * sin(t * 1.6f)
-            drawCircle(accent, 118f * s, center, alpha = 0.06f + 0.12f * breathe, style = Stroke(10f * s))
-
-            val r = 157f * s
-            for (i in 0 until 2) {
-                drawArc(
-                    Color.White, t * 38f + i * 180f, 34f, false,
-                    Offset(center.x - r, center.y - r), Size(r * 2, r * 2),
-                    alpha = 0.55f, style = Stroke(3f * s, cap = StrokeCap.Round),
-                )
-            }
-
-            val orbit = Offset(center.x, center.y + 25f * s)
-            rotate(-11f, orbit) {
-                for (i in 0 until 2) {
-                    val head = t * 0.9f + i * PI.toFloat()
-                    for (k in 0 until 9) {
-                        val a = head - k * 0.055f
-                        val at = Offset(orbit.x + cos(a) * 283f * s, orbit.y + sin(a) * 70f * s)
-                        glow(at, (13f - k) * s, accent, 0.9f - k * 0.09f)
-                    }
-                }
-            }
-        }
+        Canvas(Modifier.fillMaxSize()) { heroLights(time.value, size.width / W, TOP, phase) }
         val button = maxWidth * (230f / W)
         Box(
             Modifier
@@ -144,4 +110,39 @@ private fun DrawScope.glow(at: Offset, radius: Float, color: Color, alpha: Float
         radius,
         at,
     )
+}
+
+/** The moving lights of the map and the button, in the pixels of the original design. */
+internal fun DrawScope.heroLights(t: Float, s: Float, top: Float, phase: OrbPhase) {
+                val center = Offset(421f * s, (570f - top) * s)
+    val accent = if (phase == OrbPhase.ERROR) Color(0xFFFF4D6D) else Color(0xFF7DEBFF)
+
+    CITIES.forEachIndexed { i, c ->
+        val wave = sin(t * (0.8f + i % 3 * 0.25f) + i * 1.9f)
+        if (wave > 0f) glow(Offset(c.x * s, (c.y - top) * s), 16f * s, accent, wave * wave * 0.8f)
+    }
+
+    val breathe = 0.5f + 0.5f * sin(t * 1.6f)
+    drawCircle(accent, 118f * s, center, alpha = 0.06f + 0.12f * breathe, style = Stroke(10f * s))
+
+    val r = 157f * s
+    for (i in 0 until 2) {
+        drawArc(
+            Color.White, t * 38f + i * 180f, 34f, false,
+            Offset(center.x - r, center.y - r), Size(r * 2, r * 2),
+            alpha = 0.55f, style = Stroke(3f * s, cap = StrokeCap.Round),
+        )
+    }
+
+    val orbit = Offset(center.x, center.y + 25f * s)
+    rotate(-11f, orbit) {
+        for (i in 0 until 2) {
+            val head = t * 0.9f + i * PI.toFloat()
+            for (k in 0 until 9) {
+                val a = head - k * 0.055f
+                val at = Offset(orbit.x + cos(a) * 283f * s, orbit.y + sin(a) * 70f * s)
+                glow(at, (13f - k) * s, accent, 0.9f - k * 0.09f)
+            }
+        }
+    }
 }

@@ -89,7 +89,7 @@ class NexusVpnService : VpnService() {
         private const val TAG = "NexusVpn"
         private const val CHANNEL_ID = "vpn_status"
         private const val NOTIFICATION_ID = 1
-        private const val CONNECT_PROBE_MS = 4_500
+        private const val CONNECT_PROBE_MS = 8_000
         // Longer while connected, so a slow network is not mistaken for a stalled tunnel.
         private const val MONITOR_PROBE_MS = 5_000
         private val PROBE_URLS =
@@ -163,12 +163,14 @@ class NexusVpnService : VpnService() {
     private val driver = object : TunnelDriver {
         private val memory by lazy { getSharedPreferences("engine_memory", Context.MODE_PRIVATE) }
 
+        private val addresses by lazy { ServerAddress(applicationContext) }
+
         override fun attempts(serverId: Long?): List<Attempt> {
             val id = serverId ?: repo.selectedId()
             val source = id?.let { repo.source(it) } ?: throw IllegalStateException("No configuration saved")
             val settings = effectiveSettings()
             val chosen = EnginePreference.fromIds(source.preferredEngine, settings.engine)
-            return EnginePlan.build(
+            val plan = EnginePlan.build(
                 payload = if (source.protocol == "json") null else source.config.payload,
                 settings = settings,
                 serverChoice = chosen.profile,
@@ -177,6 +179,15 @@ class NexusVpnService : VpnService() {
                 xrayAvailable = app.nexusvpn.BuildConfig.XRAY_INCLUDED &&
                     "arm64-v8a" in android.os.Build.SUPPORTED_ABIS,
             )
+            // A server with a name is tried first with the address from the phone's own DNS.
+            val name = (if (source.protocol == "json") null else addresses.nameIn(source.config.payload)) ?: return plan
+            if (addresses.lookup(name) == null) return plan
+            val system = plan.map { it.engine }.distinct().map { Attempt(it, "system") }
+            // The encrypted lookup stays as the fallback, in case the phone's DNS gave a wrong answer.
+            val fallback = plan.filter { it.directDns == "https" }.take(1)
+            val all = system + fallback
+            val remembered = all.firstOrNull { it.id == memory.getString(id.toString(), null) } ?: return all
+            return listOf(remembered) + (all - remembered)
         }
 
         override fun succeeded(serverId: Long?, attempt: Attempt) {
@@ -195,8 +206,15 @@ class NexusVpnService : VpnService() {
             val requirements = EngineRequirements.forProfile(source.protocol, settings)
             val preference = EnginePreference(profile = attempt.engine)
             // Selection, conversion and validation happen before anything is created.
+            var config = source.config
+            var directDns = attempt.directDns
+            if (directDns == "system") {
+                directDns = "udp"
+                val address = addresses.nameIn(config.payload)?.let { addresses.lookup(it) }
+                if (address != null) config = addresses.dial(config, address)
+            }
             val plan = engines.prepare(requirements, preference) { type ->
-                conversion.convert(type, ConversionInput(source.protocol, source.config, settings, attempt.directDns))
+                conversion.convert(type, ConversionInput(source.protocol, config, settings, directDns))
             }
 
             var token = 0L
