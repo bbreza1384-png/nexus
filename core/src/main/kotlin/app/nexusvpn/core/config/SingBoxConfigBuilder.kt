@@ -52,9 +52,17 @@ object SingBoxConfigBuilder {
         val config = linkedMapOf<String, Any?>(
             "log" to linkedMapOf<String, Any?>("level" to "info", "timestamp" to true),
             "dns" to linkedMapOf<String, Any?>(
-                "servers" to listOf(
+                "servers" to listOfNotNull(
                     linkedMapOf<String, Any?>("type" to remoteDnsType, "tag" to "dns-remote", "server" to dns, "detour" to "proxy"),
                     linkedMapOf<String, Any?>("type" to secureDirect, "tag" to "dns-direct", "server" to directServer),
+                    // Apps get a stand-in address at once and the server resolves the real name itself, so
+                    // sites still open when the lookup through the proxy is slow or blocked.
+                    linkedMapOf<String, Any?>("type" to "fakeip", "tag" to "dns-fake", "inet4_range" to "198.18.0.0/15")
+                        .also { if (settings.ipv6) it["inet6_range"] = "fc00::/18" },
+                ),
+                "rules" to listOf(
+                    linkedMapOf<String, Any?>("query_type" to listOf("HTTPS", "SVCB"), "action" to "reject"),
+                    linkedMapOf<String, Any?>("query_type" to listOf("A", "AAAA"), "server" to "dns-fake"),
                 ),
                 "final" to "dns-remote",
                 "strategy" to (if (settings.ipv6) "prefer_ipv4" else "ipv4_only"),

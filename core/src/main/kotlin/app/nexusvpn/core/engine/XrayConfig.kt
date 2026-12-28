@@ -76,6 +76,8 @@ object XrayConfigBuilder {
             stream["sockopt"] = linkedMapOf<String, Any?>("domainStrategy" to if (settings.ipv6) "ForceIP" else "ForceIPv4")
         }
         servers += remoteDns
+        // A second way through the proxy, for servers that cannot reach the DoH address.
+        if (settings.dnsPreset != "custom") servers += "tcp://8.8.8.8"
 
         val rules = listOfNotNull(
             rule("inboundTag" to listOf("dns-module"), "outboundTag" to "proxy"),

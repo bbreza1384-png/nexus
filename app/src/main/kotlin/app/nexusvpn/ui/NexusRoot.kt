@@ -144,8 +144,7 @@ fun NexusRoot() {
             containerColor = Color.Transparent,
             contentColor = p.textPrimary,
             bottomBar = {
-                // The designed home screen draws its own bar.
-                if (!(p.isDark && (route == null || route == Dest.Dashboard.route))) NexusNavBar(tabOf(current?.destination?.route)) { d ->
+                NexusNavBar(tabOf(current?.destination?.route)) { d ->
                     nav.navigate(d.route) {
                         popUpTo(Dest.Dashboard.route)
                         launchSingleTop = true

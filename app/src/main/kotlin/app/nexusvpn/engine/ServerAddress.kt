@@ -27,6 +27,31 @@ class ServerAddress(private val context: Context) {
         return server.takeIf { !AppSettings.isValidDns(it) }
     }
 
+    /** "wifi", "cell" or "other": what works on one kind of network often does not on another. */
+    fun networkKind(): String {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        val all = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }
+            .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+        return when {
+            all.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } -> "wifi"
+            all.any { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } -> "cell"
+            else -> "other"
+        }
+    }
+
+    /** The same server with its TLS greeting split into pieces, or null when that does not apply to it. */
+    @Suppress("UNCHECKED_CAST")
+    fun fragmented(config: StoredEngineConfig): StoredEngineConfig? {
+        val profile = StoredProfile.decode(config.payload)?.takeIf { it.isSimple } ?: return null
+        val out = LinkedHashMap(profile.outbound)
+        if (out["type"].toString() !in setOf("vless", "vmess", "trojan")) return null
+        val tls = out["tls"] as? Map<String, Any?> ?: return null
+        if (tls["enabled"] != true || tls["reality"] != null) return null
+        out["tls"] = LinkedHashMap(tls).apply { put("record_fragment", true) }
+        return StoredEngineConfig(config.engine, config.version, MiniJson.write(out))
+    }
+
     @Synchronized
     fun lookup(name: String): String? {
         val now = System.currentTimeMillis()

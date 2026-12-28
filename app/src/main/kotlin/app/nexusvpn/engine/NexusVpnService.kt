@@ -77,6 +77,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import app.nexusvpn.core.health.ParallelProbe
 import org.koin.android.ext.android.inject
 import java.net.HttpURLConnection
+import app.nexusvpn.core.engine.EngineType
+import app.nexusvpn.core.engine.StoredEngineConfig
 import java.net.InetAddress
 import java.net.URL
 
@@ -165,6 +167,8 @@ class NexusVpnService : VpnService() {
 
         private val addresses by lazy { ServerAddress(applicationContext) }
 
+        private fun memoryKey(id: Long?): String = id.toString() + "|" + addresses.networkKind()
+
         override fun attempts(serverId: Long?): List<Attempt> {
             val id = serverId ?: repo.selectedId()
             val source = id?.let { repo.source(it) } ?: throw IllegalStateException("No configuration saved")
@@ -175,24 +179,38 @@ class NexusVpnService : VpnService() {
                 settings = settings,
                 serverChoice = chosen.profile,
                 appChoice = chosen.user,
-                lastGood = memory.getString(id.toString(), null),
+                lastGood = null,
                 xrayAvailable = app.nexusvpn.BuildConfig.XRAY_INCLUDED &&
                     "arm64-v8a" in android.os.Build.SUPPORTED_ABIS,
             )
-            // A server with a name is tried first with the address from the phone's own DNS.
-            val name = (if (source.protocol == "json") null else addresses.nameIn(source.config.payload)) ?: return plan
-            if (addresses.lookup(name) == null) return plan
-            val system = plan.map { it.engine }.distinct().map { Attempt(it, "system") }
-            // The encrypted lookup stays as the fallback, in case the phone's DNS gave a wrong answer.
-            val fallback = plan.filter { it.directDns == "https" }.take(1)
-            val all = system + fallback
-            val remembered = all.firstOrNull { it.id == memory.getString(id.toString(), null) } ?: return all
+            val all = if (source.protocol == "json") plan else withFallbacks(plan, source.config)
+            // What worked last time on this kind of network goes first.
+            val remembered = all.firstOrNull { it.id == memory.getString(memoryKey(id), null) } ?: return all
             return listOf(remembered) + (all - remembered)
+        }
+
+        /**
+         * The usual ways come first and are unchanged. Behind them: the address from the phone's own DNS in
+         * place of the second encrypted lookup, and for sing-box a fragmented TLS greeting.
+         */
+        private fun withFallbacks(plan: List<Attempt>, config: StoredEngineConfig): List<Attempt> {
+            val first = plan.firstOrNull() ?: return plan
+            val extra = ArrayList<Attempt>()
+            val name = addresses.nameIn(config.payload)
+            var usual = plan
+            if (name != null && addresses.lookup(name) != null) {
+                usual = plan.filterNot { it.engine == EngineType.SING_BOX && it.directDns == "https" }
+                extra += Attempt(first.engine, "system")
+            }
+            if (plan.any { it.engine == EngineType.SING_BOX } && addresses.fragmented(config) != null) {
+                extra += Attempt(EngineType.SING_BOX, "fragment")
+            }
+            return usual + extra
         }
 
         override fun succeeded(serverId: Long?, attempt: Attempt) {
             val id = serverId ?: repo.selectedId() ?: return
-            memory.edit().putString(id.toString(), attempt.id).apply()
+            memory.edit().putString(memoryKey(id), attempt.id).apply()
         }
 
         override fun startEngine(serverId: Long?, attempt: Attempt, prepared: () -> Unit) {
@@ -209,9 +227,12 @@ class NexusVpnService : VpnService() {
             var config = source.config
             var directDns = attempt.directDns
             if (directDns == "system") {
-                directDns = "udp"
+                directDns = if (attempt.engine == EngineType.XRAY) "https" else "udp"
                 val address = addresses.nameIn(config.payload)?.let { addresses.lookup(it) }
                 if (address != null) config = addresses.dial(config, address)
+            } else if (directDns == "fragment") {
+                directDns = "udp"
+                config = addresses.fragmented(config) ?: config
             }
             val plan = engines.prepare(requirements, preference) { type ->
                 conversion.convert(type, ConversionInput(source.protocol, config, settings, directDns))

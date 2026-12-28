@@ -29,6 +29,8 @@ android {
     buildTypes {
         // The same stable key, when CI provides it, so every published APK updates the one before it.
         debug {
+            // Compose runs far slower in a debuggable app.
+            isDebuggable = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         release {

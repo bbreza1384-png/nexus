@@ -29,7 +29,7 @@ object ConfigInspector {
         val rules = maps(route["rules"])
         val final = servers.firstOrNull { it["tag"] == dns["final"] }
         val dnsOk = final?.get("detour") == "proxy" &&
-            servers.filter { it["detour"] == null }.all { it["type"] in encrypted } &&
+            servers.filter { it["detour"] == null }.all { it["type"] in encrypted || it["type"] == "fakeip" } &&
             rules.any { it["action"] == "hijack-dns" }
         val split = "include_package" in tun || "exclude_package" in tun
         val autoRoute = tun["auto_route"] == true && "route_address" !in tun

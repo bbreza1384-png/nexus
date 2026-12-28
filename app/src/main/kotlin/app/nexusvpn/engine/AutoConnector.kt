@@ -182,19 +182,9 @@ class AutoConnector(
             hardStop(context)
             return false
         }
-        delay(800L)
-        for (attempt in 0 until 2) {
-            if (IpCheck.fetch().error == null) {
-                val delayMs = SpeedTester.ping() ?: UNKNOWN_DELAY_MS
-                id?.let { probes.remember(it, delayMs) }
-                return true
-            }
-            if (bridge.machine.state.value != ConnectionState.CONNECTED) break
-            delay(500L)
-        }
-        id?.let { probes.remember(it, null) }
-        hardStop(context)
-        return false
+        // The service reports CONNECTED only after a real request got through, so it is not checked twice.
+        id?.let { probes.remember(it, SpeedTester.ping() ?: UNKNOWN_DELAY_MS) }
+        return true
     }
 
     private suspend fun hardStop(context: Context) {
@@ -207,7 +197,7 @@ class AutoConnector(
         withTimeoutOrNull(timeoutMs) { bridge.machine.state.first { it in wanted } }
 
     private companion object {
-        const val MAX_TRIES = 5
+        const val MAX_TRIES = 40
         const val UNKNOWN_DELAY_MS = 9_999L
         const val FRESH_MS = 10L * 60L * 1000L
         const val TEST_BUDGET_MS = 8_000L
