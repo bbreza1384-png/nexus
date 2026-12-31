@@ -167,7 +167,7 @@ class NexusVpnService : VpnService() {
 
         private val addresses by lazy { ServerAddress(applicationContext) }
 
-        private fun memoryKey(id: Long?): String = id.toString() + "|" + addresses.networkKind()
+        private fun memoryKey(id: Long?): String = id.toString() + "|2|" + addresses.networkKind()
 
         override fun attempts(serverId: Long?): List<Attempt> {
             val id = serverId ?: repo.selectedId()
@@ -183,9 +183,14 @@ class NexusVpnService : VpnService() {
                 xrayAvailable = app.nexusvpn.BuildConfig.XRAY_INCLUDED &&
                     "arm64-v8a" in android.os.Build.SUPPORTED_ABIS,
             )
-            val all = if (source.protocol == "json") plan else withFallbacks(plan, source.config)
+            val all = if (source.protocol == "json") plan else withFallbacks(
+                // Left on automatic, Xray goes first: it connects servers on which sing-box fails.
+                if (chosen.profile == null && chosen.user == null) plan.sortedBy { it.engine != EngineType.XRAY } else plan,
+                source.config,
+            )
             // What worked last time on this kind of network goes first.
-            val remembered = all.firstOrNull { it.id == memory.getString(memoryKey(id), null) } ?: return all
+            val remembered = all.firstOrNull { it.id == memory.getString(memoryKey(id), null) && it.engine == all.first().engine }
+                ?: return all
             return listOf(remembered) + (all - remembered)
         }
 

@@ -75,9 +75,9 @@ object XrayConfigBuilder {
             // Force, not Use: never fall back to the system's plain resolver.
             stream["sockopt"] = linkedMapOf<String, Any?>("domainStrategy" to if (settings.ipv6) "ForceIP" else "ForceIPv4")
         }
-        servers += remoteDns
-        // A second way through the proxy, for servers that cannot reach the DoH address.
+        // Plain TCP through the proxy first: many servers cannot reach the DoH address, and then nothing opens.
         if (settings.dnsPreset != "custom") servers += "tcp://8.8.8.8"
+        servers += remoteDns
 
         val rules = listOfNotNull(
             rule("inboundTag" to listOf("dns-module"), "outboundTag" to "proxy"),
@@ -104,7 +104,8 @@ object XrayConfigBuilder {
                     "sniffing" to linkedMapOf<String, Any?>(
                         "enabled" to true,
                         "destOverride" to listOf("http", "tls", "quic"),
-                        "routeOnly" to true,
+                        // The server gets the site's name, not the address the phone looked up, and resolves it itself.
+                        "routeOnly" to false,
                     ),
                 ),
             ),
