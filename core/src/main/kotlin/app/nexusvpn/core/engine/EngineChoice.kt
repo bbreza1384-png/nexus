@@ -10,9 +10,9 @@ data class Attempt(val engine: EngineType, val directDns: String) {
 }
 
 /**
- * The ordered ways to try one server. In automatic mode sing-box is tried first (plain, then encrypted name
- * lookup), then Xray when it can express the server. What worked last time goes first. An explicit choice is
- * only left when the chosen engine cannot run the server at all.
+ * The ordered ways to try one server. In automatic mode the order depends on the protocol, and only engines
+ * that can express the server are listed. What worked last time goes first. An explicit choice is only left
+ * when the chosen engine cannot run the server at all.
  */
 object EnginePlan {
     fun build(
@@ -46,7 +46,15 @@ object EnginePlan {
         if (appChoice == EngineType.SING_BOX) return boxWays
         if (appChoice == EngineType.XRAY && xrayCanExpress) return xray
 
-        val all = if (xrayAvailable && xrayCanExpress) boxWays + xray else boxWays
+        // REALITY and Vision come from the Xray project, so Xray is tried first for them; sing-box otherwise.
+        // This is only the starting order: what really worked takes over (see EngineMemory).
+        val reality = ((out["tls"] as? Map<*, *>)?.get("reality") as? Map<*, *>)?.get("enabled") == true
+        val xrayNative = reality || out["flow"] != null
+        val all = when {
+            !xrayAvailable || !xrayCanExpress -> boxWays
+            xrayNative -> xray + boxWays
+            else -> boxWays + xray
+        }
         val remembered = all.firstOrNull { it.id == lastGood } ?: return all
         return listOf(remembered) + (all - remembered)
     }

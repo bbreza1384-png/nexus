@@ -37,6 +37,8 @@ import app.nexusvpn.core.engine.ConversionInput
 import app.nexusvpn.core.engine.EngineError
 import app.nexusvpn.core.engine.EnginePreference
 import app.nexusvpn.core.engine.EngineManager
+import app.nexusvpn.core.engine.EngineMemory
+import app.nexusvpn.core.engine.WayRecord
 import app.nexusvpn.core.engine.EnginePlan
 import app.nexusvpn.core.engine.EngineRequirements
 import app.nexusvpn.core.engine.IpRange
@@ -167,7 +169,12 @@ class NexusVpnService : VpnService() {
 
         private val addresses by lazy { ServerAddress(applicationContext) }
 
-        private fun memoryKey(id: Long?): String = id.toString() + "|2|" + addresses.networkKind()
+        /** The kind of network the running attempt started on. */
+        @Volatile private var startedOn = "other"
+
+        private fun memoryKey(id: Long, kind: String, attempt: Attempt): String = "$id|3|$kind|${attempt.id}"
+
+        private fun recordOf(key: String): WayRecord = WayRecord.decode(memory.getString(key, null))
 
         override fun attempts(serverId: Long?): List<Attempt> {
             val id = serverId ?: repo.selectedId()
@@ -183,45 +190,55 @@ class NexusVpnService : VpnService() {
                 xrayAvailable = app.nexusvpn.BuildConfig.XRAY_INCLUDED &&
                     "arm64-v8a" in android.os.Build.SUPPORTED_ABIS,
             )
-            val all = if (source.protocol == "json") plan else withFallbacks(
-                // Left on automatic, Xray goes first: it connects servers on which sing-box fails.
-                if (chosen.profile == null && chosen.user == null) plan.sortedBy { it.engine != EngineType.XRAY } else plan,
-                source.config,
-            )
-            // What worked last time on this kind of network goes first.
-            val remembered = all.firstOrNull { it.id == memory.getString(memoryKey(id), null) && it.engine == all.first().engine }
-                ?: return all
-            return listOf(remembered) + (all - remembered)
+            val all = if (source.protocol == "json") plan else withFallbacks(plan, source.config)
+            // Recent successes go first and repeated failures last, for this server on this kind of network.
+            val kind = addresses.networkKind()
+            return EngineMemory.order(all, System.currentTimeMillis()) { recordOf(memoryKey(id, kind, it)) }
         }
 
         /**
-         * The usual ways come first and are unchanged. Behind them: the address from the phone's own DNS in
-         * place of the second encrypted lookup, and for sing-box a fragmented TLS greeting.
+         * The usual ways come first and are unchanged. Behind them: two tries with addresses from the phone's
+         * own DNS, and for sing-box a fragmented TLS greeting. Nothing is looked up here.
          */
         private fun withFallbacks(plan: List<Attempt>, config: StoredEngineConfig): List<Attempt> {
             val first = plan.firstOrNull() ?: return plan
             val extra = ArrayList<Attempt>()
-            val name = addresses.nameIn(config.payload)
-            var usual = plan
-            if (name != null && addresses.lookup(name) != null) {
-                usual = plan.filterNot { it.engine == EngineType.SING_BOX && it.directDns == "https" }
+            if (addresses.nameIn(config.payload) != null) {
                 extra += Attempt(first.engine, "system")
+                extra += Attempt(first.engine, "system2")
             }
             if (plan.any { it.engine == EngineType.SING_BOX } && addresses.fragmented(config) != null) {
                 extra += Attempt(EngineType.SING_BOX, "fragment")
             }
-            return usual + extra
+            return plan + extra
         }
 
         override fun succeeded(serverId: Long?, attempt: Attempt) {
             val id = serverId ?: repo.selectedId() ?: return
-            memory.edit().putString(memoryKey(id), attempt.id).apply()
+            val record = EngineMemory.succeeded(System.currentTimeMillis())
+            memory.edit().putString(memoryKey(id, startedOn, attempt), record.encode()).apply()
+            report(id, attempt, true)
+        }
+
+        override fun failed(serverId: Long?, attempt: Attempt) {
+            val id = serverId ?: repo.selectedId() ?: return
+            val key = memoryKey(id, startedOn, attempt)
+            val record = EngineMemory.failed(recordOf(key), System.currentTimeMillis())
+            memory.edit().putString(key, record.encode()).apply()
+            report(id, attempt, false)
+        }
+
+        private fun report(id: Long, attempt: Attempt, worked: Boolean) {
+            if (!attempt.directDns.startsWith("system")) return
+            val name = repo.source(id)?.let { addresses.nameIn(it.config.payload) } ?: return
+            addresses.report(name, worked)
         }
 
         override fun startEngine(serverId: Long?, attempt: Attempt, prepared: () -> Unit) {
             // A stop made while the configuration is being prepared must cancel this start.
             val ticket = engines.ticket()
             applied = wanted()
+            startedOn = addresses.networkKind()
             val id = serverId ?: repo.selectedId()
             bridge.setActive(id)
             val settings = effectiveSettings()
@@ -231,10 +248,14 @@ class NexusVpnService : VpnService() {
             // Selection, conversion and validation happen before anything is created.
             var config = source.config
             var directDns = attempt.directDns
-            if (directDns == "system") {
+            if (directDns.startsWith("system")) {
                 directDns = if (attempt.engine == EngineType.XRAY) "https" else "udp"
-                val address = addresses.nameIn(config.payload)?.let { addresses.lookup(it) }
-                if (address != null) config = addresses.dial(config, address)
+                val name = addresses.nameIn(config.payload)
+                if (name != null) {
+                    val address = addresses.lookup(name, settings.ipv6)
+                        ?: throw IllegalStateException("DNS lookup of the server's name failed")
+                    config = addresses.dial(config, address, attempt.engine)
+                }
             } else if (directDns == "fragment") {
                 directDns = "udp"
                 config = addresses.fragmented(config) ?: config
