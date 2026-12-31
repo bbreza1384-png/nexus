@@ -67,6 +67,11 @@ object SingBoxConfigBuilder {
                 "final" to "dns-remote",
                 "strategy" to (if (settings.ipv6) "prefer_ipv4" else "ipv4_only"),
             ),
+            // Apps keep stand-in addresses across a restart of the engine; without the saved table they would
+            // point nowhere. No path: the file stays in the engine's own working directory.
+            "experimental" to linkedMapOf<String, Any?>(
+                "cache_file" to linkedMapOf<String, Any?>("enabled" to true, "store_fakeip" to true),
+            ),
             "inbounds" to listOf(tun),
             "outbounds" to (if (isEndpoint) emptyList() else listOf(proxy)) + detours +
                 linkedMapOf<String, Any?>("type" to "direct", "tag" to "direct"),
