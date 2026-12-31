@@ -53,6 +53,9 @@ interface TunnelDriver {
     /** [attempt] carried real traffic for this server. */
     fun succeeded(serverId: Long?, attempt: Attempt) {}
 
+    /** [attempt] failed although there was a usable network. */
+    fun failed(serverId: Long?, attempt: Attempt) {}
+
     /** Stops the engine only. Never closes the VPN interface. Safe to call when nothing runs. */
     fun stopEngine()
 
@@ -291,6 +294,7 @@ class SessionController(
                 throw e
             } catch (t: Throwable) {
                 currentCoroutineContext().ensureActive()
+                if (driver.network() == NetworkStatus.AVAILABLE) driver.failed(null, attempt)
                 // A hung native call still occupies the engine slot: another engine cannot start beside it.
                 if (last || t is EngineHungException) throw t
                 listener.onAttemptFailed(t)
@@ -314,13 +318,14 @@ class SessionController(
             pause(flapDelayMs)
         }
         val preferred = failedOverTo?.takeIf { it.second == driver.selection() }?.first
+        val tried = HashSet<Pair<Long?, Attempt>>()
         var i = 0
         while (i < reconnectDelaysMs.size) {
             if (reconnectDelaysMs[i] > 0) pause(reconnectDelaysMs[i])
             awaitNetwork()
             // A failover target that worked is tried first; the last two attempts go back to the user's choice.
             val target = preferred?.takeIf { i < reconnectDelaysMs.size - 2 }
-            if (tryServer(target, i)) return
+            if (tryServer(target, tried)) return
             // An attempt that failed because the network vanished again does not count.
             if (driver.network() == NetworkStatus.AVAILABLE) i++
         }
@@ -331,6 +336,7 @@ class SessionController(
 
     /** While blocked, tries again from time to time so a server that comes back is used. */
     private suspend fun keepRecovering(retryNow: Boolean = false) {
+        val tried = HashSet<Pair<Long?, Attempt>>()
         var round = 0
         var now = retryNow
         while (blocking) {
@@ -342,7 +348,7 @@ class SessionController(
             awaitNetwork()
             if (!machine.dispatch(ConnectionEvent.RetryRequested)) return
             publish()
-            if (tryServer(null, round)) return
+            if (tryServer(null, tried)) return
             if (failover()) return
             enterBlocked(SessionFailure.RECOVERY_FAILED, null)
             round++
@@ -355,9 +361,10 @@ class SessionController(
         val chosen = driver.selection()
         for (id in driver.failoverCandidates().take(3)) {
             val ways = runCatching { driver.attempts(id).size }.getOrDefault(1)
-            for (turn in 0 until ways) {
+            val tried = HashSet<Pair<Long?, Attempt>>()
+            repeat(ways) {
                 awaitNetwork()
-                if (tryServer(id, turn)) {
+                if (tryServer(id, tried)) {
                     failedOverTo = id to chosen
                     return true
                 }
@@ -366,22 +373,36 @@ class SessionController(
         return false
     }
 
-    /** One try; [turn] picks the way from the server's plan, wrapping around. */
-    private suspend fun tryServer(serverId: Long?, turn: Int): Boolean = try {
-        val plan = driver.attempts(serverId)
-        val attempt = plan[turn % plan.size]
-        startAttempt(serverId, attempt)
-        requireProbe()
-        established()
-        driver.succeeded(serverId, attempt)
-        if (serverId == null) failedOverTo = null
-        true
-    } catch (e: CancellationException) {
-        throw e
-    } catch (t: Throwable) {
-        currentCoroutineContext().ensureActive()
-        listener.onAttemptFailed(t)
-        false
+    /**
+     * One try, with the best way not yet in [tried]; once all were tried they start over. The plan can be
+     * reordered between tries, so ways are remembered themselves and not by their position.
+     */
+    private suspend fun tryServer(serverId: Long?, tried: MutableSet<Pair<Long?, Attempt>>): Boolean {
+        var current: Attempt? = null
+        return try {
+            val plan = driver.attempts(serverId)
+            val attempt = plan.firstOrNull { (serverId to it) !in tried }
+                ?: plan.first().also { tried.removeAll { entry -> entry.first == serverId } }
+            tried += serverId to attempt
+            current = attempt
+            startAttempt(serverId, attempt)
+            requireProbe()
+            established()
+            driver.succeeded(serverId, attempt)
+            if (serverId == null) failedOverTo = null
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
+            current?.let {
+                // A try that failed because the network vanished says nothing about the way.
+                if (driver.network() == NetworkStatus.AVAILABLE) driver.failed(serverId, it)
+                else tried.remove(serverId to it)
+            }
+            listener.onAttemptFailed(t)
+            false
+        }
     }
 
     private suspend fun probe(): Boolean {

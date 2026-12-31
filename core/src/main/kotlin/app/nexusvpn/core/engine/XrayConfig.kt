@@ -73,7 +73,11 @@ object XrayConfigBuilder {
             @Suppress("UNCHECKED_CAST")
             val stream = proxy.outbound["streamSettings"] as MutableMap<String, Any?>
             // Force, not Use: never fall back to the system's plain resolver.
-            stream["sockopt"] = linkedMapOf<String, Any?>("domainStrategy" to if (settings.ipv6) "ForceIP" else "ForceIPv4")
+            // With several addresses (CDN), they are raced instead of one being picked at random.
+            stream["sockopt"] = linkedMapOf<String, Any?>(
+                "domainStrategy" to if (settings.ipv6) "ForceIP" else "ForceIPv4",
+                "happyEyeballs" to linkedMapOf<String, Any?>("tryDelayMs" to 250),
+            )
         }
         // Plain TCP through the proxy first: many servers cannot reach the DoH address, and then nothing opens.
         if (settings.dnsPreset != "custom") servers += "tcp://8.8.8.8"
