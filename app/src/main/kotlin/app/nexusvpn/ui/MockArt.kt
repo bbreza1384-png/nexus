@@ -1,7 +1,5 @@
 package app.nexusvpn.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -13,55 +11,85 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.nexusvpn.R
 import app.nexusvpn.design.OrbPhase
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+// The hero keeps the proportions of the design: its width, its height, and where the button's centre is.
 private const val W = 841f
 private const val H = 651f
-// How far the status line below is allowed to sit on top of the artwork.
-private const val OVERLAP = 168f
-private const val TOP = 215f
+private const val CENTER_Y = 355f
+// How far the status line below is allowed to sit on top of the hero.
+private const val OVERLAP = 135f
 
-// City lights of the artwork, in the pixels of the original design.
-private val CITIES = listOf(
-    Offset(143f, 337f), Offset(212f, 450f), Offset(230f, 523f), Offset(431f, 322f),
-    Offset(522f, 398f), Offset(688f, 377f), Offset(716f, 336f), Offset(773f, 534f),
-)
+// Pixels of the design screenshot (852 wide), from which the button layer was cut.
+private const val DESIGN_W = 852f
+private const val ORB_SIZE = 364f
+private const val BUTTON_SIZE = 300f
 
-/** The designed map and power button, with faint moving lights that follow the connection state. */
+// The background picture, and the height in it where the button belongs.
+private const val BG_W = 853f
+private const val BG_H = 1844f
+private const val BG_BUTTON_Y = 594f
+
+/**
+ * The background picture, moved so that its platform stays under the button on every screen size and while
+ * scrolling. [buttonY] is the button's centre measured from the top of this layer; null until it is known.
+ */
 @Composable
-internal fun MockHero(phase: OrbPhase, enabled: Boolean, description: String, onClick: () -> Unit) {
-    val saturation by animateFloatAsState(
-        if (phase == OrbPhase.ONLINE) 1f else if (phase == OrbPhase.WORKING) 0.8f else 0.35f,
-        tween(700),
-        label = "saturation",
+internal fun HomeBackdrop(buttonY: Float?, sky: Color) {
+    Image(
+        painterResource(R.drawable.home_bg),
+        contentDescription = null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .wrapContentHeight(Alignment.Top, unbounded = true)
+            .graphicsLayer { translationY = if (buttonY == null) 0f else buttonY - size.width * BG_BUTTON_Y / BG_W }
+            .aspectRatio(BG_W / BG_H)
+            .drawWithContent {
+                drawContent()
+                // Soft edges, for screens taller than the picture.
+                drawRect(Brush.verticalGradient(0f to sky, 0.02f to Color.Transparent, 0.9f to Color.Transparent, 1f to sky))
+            },
+        contentScale = ContentScale.FillBounds,
     )
+}
+
+/** The power button cut from the design, with moving lights that follow the connection state. */
+@Composable
+internal fun MockHero(
+    phase: OrbPhase,
+    enabled: Boolean,
+    description: String,
+    onClick: () -> Unit,
+    onButtonAt: (Float) -> Unit,
+) {
     val time = rememberSeconds(if (phase == OrbPhase.WORKING) 2.6f else if (phase == OrbPhase.ONLINE) 1f else 0.4f)
     BoxWithConstraints(
         Modifier
@@ -71,20 +99,21 @@ internal fun MockHero(phase: OrbPhase, enabled: Boolean, description: String, on
                 val overlap = (art.width * OVERLAP / W).roundToInt()
                 layout(art.width, art.height - overlap) { art.place(0, 0) }
             }
-            .aspectRatio(W / H),
+            .aspectRatio(W / H)
+            .onGloballyPositioned { onButtonAt(it.positionInRoot().y + it.size.width * CENTER_Y / W) },
     ) {
+        val centerY = maxWidth * (CENTER_Y / W)
+        val art = maxWidth * (ORB_SIZE / DESIGN_W)
         Image(
-            painterResource(R.drawable.mock_hero),
+            painterResource(R.drawable.home_orb),
             contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds,
-            colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation) }),
+            modifier = Modifier.offset(x = (maxWidth - art) / 2, y = centerY - art / 2).size(art),
         )
-        Canvas(Modifier.fillMaxSize()) { heroLights(time.value, size.width / W, TOP, phase) }
-        val button = maxWidth * (230f / W)
+        Canvas(Modifier.fillMaxSize()) { orbLights(time.value, phase) }
+        val button = maxWidth * (BUTTON_SIZE / DESIGN_W)
         Box(
             Modifier
-                .offset(x = maxWidth * (421f / W) - button / 2, y = maxWidth * ((570f - TOP) / W) - button / 2)
+                .offset(x = (maxWidth - button) / 2, y = centerY - button / 2)
                 .size(button)
                 .clip(CircleShape)
                 .clickable(
@@ -99,50 +128,27 @@ internal fun MockHero(phase: OrbPhase, enabled: Boolean, description: String, on
     }
 }
 
-private fun DrawScope.glow(at: Offset, radius: Float, color: Color, alpha: Float) {
-    if (alpha <= 0.02f || radius <= 0f) return
-    drawCircle(
-        Brush.radialGradient(
-            listOf(Color.White.copy(alpha = alpha), color.copy(alpha = alpha * 0.5f), Color.Transparent),
-            center = at,
-            radius = radius,
-        ),
-        radius,
-        at,
-    )
-}
-
-/** The moving lights of the map and the button, in the pixels of the original design. */
-internal fun DrawScope.heroLights(t: Float, s: Float, top: Float, phase: OrbPhase) {
-                val center = Offset(421f * s, (570f - top) * s)
-    val accent = if (phase == OrbPhase.ERROR) Color(0xFFFF4D6D) else Color(0xFF7DEBFF)
-
-    CITIES.forEachIndexed { i, c ->
-        val wave = sin(t * (0.8f + i % 3 * 0.25f) + i * 1.9f)
-        if (wave > 0f) glow(Offset(c.x * s, (c.y - top) * s), 16f * s, accent, wave * wave * 0.8f)
+/** Disconnected looks like the design; the other states add their colour and movement. */
+private fun DrawScope.orbLights(t: Float, phase: OrbPhase) {
+    val s = size.width / DESIGN_W
+    val center = Offset(size.width / 2f, size.width * CENTER_Y / W)
+    val color = when (phase) {
+        OrbPhase.IDLE -> Color(0xFF7DEBFF)
+        OrbPhase.WORKING -> Color(0xFFFFC24D)
+        OrbPhase.ONLINE -> Color(0xFF3DFFB0)
+        OrbPhase.ERROR -> Color(0xFFFF4D6D)
     }
-
     val breathe = 0.5f + 0.5f * sin(t * 1.6f)
-    drawCircle(accent, 118f * s, center, alpha = 0.06f + 0.12f * breathe, style = Stroke(10f * s))
-
-    val r = 157f * s
+    val strength = if (phase == OrbPhase.IDLE) 0.35f else 1f
+    drawCircle(color, 127f * s, center, alpha = (0.08f + 0.22f * breathe) * strength, style = Stroke(16f * s))
+    if (phase == OrbPhase.IDLE) return
+    drawCircle(color, 127f * s, center, alpha = 0.55f, style = Stroke(4f * s))
+    val r = 154f * s
     for (i in 0 until 2) {
         drawArc(
-            Color.White, t * 38f + i * 180f, 34f, false,
+            color, t * 60f + i * 180f, 55f, false,
             Offset(center.x - r, center.y - r), Size(r * 2, r * 2),
-            alpha = 0.55f, style = Stroke(3f * s, cap = StrokeCap.Round),
+            alpha = 0.9f, style = Stroke(5f * s, cap = StrokeCap.Round),
         )
-    }
-
-    val orbit = Offset(center.x, center.y + 25f * s)
-    rotate(-11f, orbit) {
-        for (i in 0 until 2) {
-            val head = t * 0.9f + i * PI.toFloat()
-            for (k in 0 until 9) {
-                val a = head - k * 0.055f
-                val at = Offset(orbit.x + cos(a) * 283f * s, orbit.y + sin(a) * 70f * s)
-                glow(at, (13f - k) * s, accent, 0.9f - k * 0.09f)
-            }
-        }
     }
 }

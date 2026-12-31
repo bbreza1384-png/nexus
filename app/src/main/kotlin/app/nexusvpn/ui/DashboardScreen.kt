@@ -80,6 +80,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -306,11 +309,12 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
     // The artwork is drawn for a near-black sky; light mode keeps the normal app background.
     val sky = if (p.isDark) Modifier.background(HOME_SKY) else Modifier
 
-    Box(Modifier.fillMaxSize().then(sky)) {
-        if (p.isDark) {
-            Image(painterResource(R.drawable.mock_backdrop), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            HomeAtmosphere(Modifier.fillMaxSize())
-        }
+    // Where the button is on screen, so the background picture can be lined up with it.
+    var screenTop by remember { mutableStateOf(0f) }
+    var buttonY by remember { mutableStateOf<Float?>(null) }
+
+    Box(Modifier.fillMaxSize().then(sky).clipToBounds().onGloballyPositioned { screenTop = it.positionInRoot().y }) {
+        if (p.isDark) HomeBackdrop(buttonY?.let { it - screenTop }, HOME_SKY)
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
             contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 10.dp, bottom = LocalBottomBarPadding.current + 14.dp),
@@ -322,7 +326,7 @@ fun DashboardScreen(onOpen: (String) -> Unit) {
             HomeHeader(onMenu = openMenu)
 
             val Hero: @Composable (OrbPhase, Boolean, Boolean, String, () -> Unit) -> Unit = { ph, stop, on, text, click ->
-                if (p.isDark) MockHero(ph, on, text, click) else HomeHero(ph, stop, on, text, click)
+                if (p.isDark) MockHero(ph, on, text, click) { buttonY = it } else HomeHero(ph, stop, on, text, click)
             }
             Hero(
                 phase,
